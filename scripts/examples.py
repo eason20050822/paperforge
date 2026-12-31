@@ -70,6 +70,38 @@ def header(n, heading):
 
 
 def diagram(y):
+    lesson = p['lesson']
+    if 'stages' in lesson:
+        colors = ['#6554c7', '#4276bd', '#22877c', '#6554c7']
+        for n,(label,detail) in enumerate(zip(lesson['stages'],lesson['details'])):
+            center = 105 + 134*n
+            color = colors[n]
+            tx(center,y+12,label,10.6,strong,ink,'center')
+            box(center-54,y+25,108,92,'#f7f8fc','#d3d9eb',7)
+            if n:
+                arrow(center-76,y+67,center-59,y+67)
+            if n==0:
+                for k in (0,4,8):
+                    box(center-22+k,y+39+k,36,38,'#fffefd',color,2)
+                for k in range(4):
+                    rule(center-8,y+54+7*k,center+(13 if k!=3 else 5),y+54+7*k,color,1.2)
+            if n==1:
+                for k in range(3):
+                    dot(center-26,y+45+18*k,5,color)
+                    rule(center-21,y+45+18*k,center+16,y+63,color,1)
+                dot(center+20,y+63,9,color)
+            if n==2:
+                for k,value in enumerate((0.88,0.58,0.72)):
+                    box(center-33,y+42+k*17,66,8,'#e4ebf0',None,2)
+                    box(center-33,y+42+k*17,66*value,8,color,None,2)
+            if n==3:
+                dot(center,y+63,22,color)
+                rule(center-12,y+62,center-3,y+71,'#ffffff',3)
+                rule(center-3,y+71,center+12,y+54,'#ffffff',3)
+            tx(center,y+104,detail,9.1,strong,color,'center')
+        tx(L,y+147,'Figure 1.',11,bold)
+        tx(L+46,y+147,lesson['diagramNote'],11)
+        return y+147
     # Edges are drawn first. The nodes and labels stay sharp at every zoom level.
     def label(x, t):
         tx(x, y+10, t, 10.8, strong, ink, 'center')
@@ -110,6 +142,7 @@ def diagram(y):
 
 
 def document():
+    lesson=p['lesson']
     header(1,'Overview')
     for y,title in zip([83,111],p['lines']):
         assert stringWidth(title,bold,24)<R-L+2, title
@@ -130,12 +163,14 @@ def document():
     header(2,'Method and protocol')
     tx(L,90,'2    Method and protocol',22,bold)
     para(125,p['protocol'],size=13,leading=19)
-    tx(L,239,'2.1    Evidence aggregation',16,bold)
-    para(265,'Represent each observation by a relevance score and a reliability weight. Combine observations within a candidate group before computing a final ranking. For candidate i, use the weighted average below.',size=13,leading=19)
+    tx(L,239,'2.1    '+lesson['heading'],16,bold)
+    end = para(265,lesson['reasoning'],size=13,leading=19)
+    assert end < 356
     box(L,343,514,64,'#f5f5fc')
-    tx(306,382,'s(i)  =  ( w1 r1 + w2 r2 + ... + wn rn )  /  ( w1 + w2 + ... + wn )',16,'Times-Italic',purple,'center')
+    tx(306,382,lesson['formula'],min(16,490/stringWidth(lesson['formula'],'Times-Italic',1)),'Times-Italic',purple,'center')
     tx(L,451,'2.2    Worked example',16,bold)
-    para(480,'Suppose two independent sources have relevance scores of 0.9 and 0.3. With equal weights the mean is 0.6. Giving the first source a weight of three and the second a weight of one changes the result to 0.75. When no usable source remains, flag the case for review.',size=13,leading=19)
+    end = para(480,lesson['worked'],size=13,leading=19)
+    assert end < 595
     tx(L,600,'2.3    Evaluation split',16,bold)
     para(629,'Keep related documents together when assigning cases to splits. Choose all scoring parameters on validation cases, freeze the configuration, then compare the alternatives on the same test cases. Save the evidence associated with each prediction.',size=13,leading=19)
     c.showPage()
@@ -160,7 +195,8 @@ def document():
     tx(L,90,'4    Discussion and limitations',22,bold)
     para(125,p['finding'],size=13,leading=19)
     tx(L,231,'4.1    Sensitivity to missing evidence',16,bold)
-    para(260,'Remove a controlled fraction of supporting observations and rerun the evaluation. Record how often the top decision changes and whether the system flags uncertainty. Report the results separately for frequent and rare cases.',size=13,leading=19)
+    end = para(260,lesson['ablation'],size=13,leading=19)
+    assert end < 365
     tx(L,374,'4.2    Questions for replication',16,bold)
     for i,question in enumerate(['Which sources are independent, and which repeat an earlier observation?',
                                   'Does the ranking change when the strongest source is removed?',

@@ -1,18 +1,10 @@
 import { openDB, type DBSchema } from 'idb'
-import examples from './examples.json'
+import { demoRecords } from './demo'
+import { validWriting, type Writing } from './writing'
+import { validKey } from './references'
 import { validRegion, serializable, hydrateImages } from './region'
-import { decode, exampleBlob, openPDF, readPage } from './pdf'
-import {
-  columns,
-  keys,
-  relations,
-  makeBib,
-  colors,
-  statuses,
-  type Paper,
-  type Status,
-  type Column,
-} from './model'
+import { decode, openPDF } from './pdf'
+import { columns, keys, relations, colors, statuses, type Paper, type Column } from './model'
 
 interface Library extends DBSchema {
   papers: { key: string; value: Paper }
@@ -30,6 +22,39 @@ const db = openDB<Library>('PaperForge', 1, {
 // uncommitted edits in a short-lived journal; PDF bytes never enter localStorage.
 const journalKey = 'paperforge.pending.'
 const outstanding = new Map<string, Paper>()
+const writingKey = 'paperforge.pendingWriting'
+let pendingDraft: Writing | undefined
+function clearDraft() {
+  try {
+    localStorage.removeItem(writingKey)
+  } catch {
+    /* Browser storage can be restricted. */
+  }
+}
+export async function loadWriting() {
+  const database = await db
+  const saved = (await database.get('settings', 'writing')) as Writing | undefined
+  let pending: Writing | undefined
+  try {
+    pending = JSON.parse(localStorage.getItem(writingKey) || 'null')
+  } catch {
+    /* Ignore an incomplete journal. */
+  }
+  if (pending && validWriting(pending) && (!saved || pending.updated > saved.updated)) {
+    await saveWriting(pending)
+    return pending
+  }
+  if (pending) clearDraft()
+  return saved
+}
+export async function saveWriting(w: Writing) {
+  pendingDraft = w
+  await (await db).put('settings', w, 'writing')
+  if (pendingDraft === w) {
+    pendingDraft = undefined
+    clearDraft()
+  }
+}
 function clearIfCurrent(p: Paper) {
   try {
     const key = journalKey + p.id
@@ -40,6 +65,13 @@ function clearIfCurrent(p: Paper) {
   }
 }
 function journal() {
+  if (pendingDraft) {
+    try {
+      localStorage.setItem(writingKey, JSON.stringify(pendingDraft))
+    } catch {
+      /* The unload warning remains active. */
+    }
+  }
   for (const p of outstanding.values()) {
     try {
       localStorage.setItem(journalKey + p.id, JSON.stringify(p))
@@ -65,63 +97,7 @@ export async function saveEdit(p: Paper) {
 export async function loadLibrary() {
   const d = await db
   if (!(await d.get('settings', 'initialized'))) {
-    const records = examples.map((x, i) => {
-      const {
-        id,
-        title,
-        authors,
-        year,
-        venue,
-        tags,
-        rating,
-        question,
-        method,
-        data,
-        metrics,
-        innovation,
-        limits,
-      } = x
-      const pdf = exampleBlob(id)
-      const p: Paper = {
-        id,
-        title,
-        authors,
-        year,
-        venue,
-        tags,
-        rating,
-        question,
-        method,
-        data,
-        metrics,
-        innovation,
-        limits,
-        status: x.status as Status,
-        added: Date.now() - i * 60000,
-        updated: Date.now() - i * 60000,
-        sample: true,
-        extra: {},
-        size: pdf.size,
-        pages: 4,
-        firstPage: '',
-        bibtex: '',
-        finished: x.status === '已吃透' ? Date.now() : undefined,
-        excerpts: [
-          { id: 'a', color: colors[0], page: 1, text: x.quote },
-          { id: 'b', color: colors[1], page: 3, text: x.finding },
-        ],
-      }
-      p.bibtex = makeBib(p)
-      return { p, pdf }
-    })
-    for (const { p, pdf } of records) {
-      const t = openPDF(await pdf.arrayBuffer())
-      try {
-        p.firstPage = await readPage(await t.promise, 1)
-      } finally {
-        await t.destroy()
-      }
-    }
+    const records = await demoRecords([])
     const tx = d.transaction(['papers', 'files', 'settings'], 'readwrite')
     if (!(await tx.objectStore('settings').get('initialized'))) {
       for (const { p, pdf } of records) {
@@ -165,6 +141,18 @@ export async function savePaper(p: Paper, file?: Blob) {
   if (file) void tx.objectStore('files').put(file, p.id)
   await tx.done
 }
+export async function addExamples(papers: Paper[]) {
+  const records = await demoRecords(papers)
+  const tx = (await db).transaction(['papers', 'files'], 'readwrite')
+  await Promise.all([
+    ...records.flatMap(({ p, pdf }) => [
+      tx.objectStore('papers').add(p),
+      tx.objectStore('files').add(pdf, p.id),
+    ]),
+    tx.done,
+  ])
+  return records.length
+}
 export async function addCards(ps: Paper[]) {
   const tx = (await db).transaction('papers', 'readwrite')
   await Promise.all([...ps.map((p) => tx.store.add(p)), tx.done])
@@ -199,17 +187,20 @@ export interface Preferences {
   theme: 'dark' | 'light'
   plan: string
 }
-export async function backup(ps: Paper[], preferences: Preferences) {
+export async function backup(ps: Paper[], preferences: Preferences, writing?: Writing) {
   // Keep the old envelope for libraries that have no authored v3 data.
-  const version = ps.some(
-    (p) =>
-      p.excerpts.some((e) => e.region && !e.region.example) ||
-      p.edges?.some((e) => e.notes?.length) ||
-      p.methods?.length ||
-      p.dimensions?.length,
-  )
-    ? 3
-    : 2
+  const version =
+    writing ||
+    ps.some(
+      (p) =>
+        p.excerpts.some((e) => e.region && !e.region.example) ||
+        p.edges?.some((e) => e.notes?.length) ||
+        p.methods?.length ||
+        p.dimensions?.length ||
+        p.citekey,
+    )
+      ? 3
+      : 2
   const positions = Object.fromEntries(
     ps.map((p) => [p.id, Number(localStorage.getItem('page-' + p.id)) || 1]),
   )
@@ -218,6 +209,7 @@ export async function backup(ps: Paper[], preferences: Preferences) {
     JSON.stringify(preferences),
     ',"positions":',
     JSON.stringify(positions),
+    writing ? ',"writing":' + JSON.stringify(writing) : '',
     ',"entries":[',
   ]
   for (const [i, p] of ps.entries()) {
@@ -250,7 +242,8 @@ export function validate(p: Paper) {
     p.pages >= 0 &&
     Number.isFinite(p.size) &&
     p.size >= 0 &&
-    ['abstract', 'doi', 'arxiv'].every(
+    (!p.citekey || validKey(p.citekey)) &&
+    ['abstract', 'doi', 'arxiv', 'citekey', 'lessonId'].every(
       (k) => p[k as keyof Paper] === undefined || typeof p[k as keyof Paper] === 'string',
     ) &&
     [p.topics, p.datasets, p.methods, p.dimensions].every(
@@ -319,7 +312,8 @@ export async function importBackup(file: File) {
   if (
     data.format !== 'PaperForge' ||
     ![1, 2, 3].includes(data.version) ||
-    !Array.isArray(data.entries)
+    !Array.isArray(data.entries) ||
+    (data.writing !== undefined && !validWriting(data.writing))
   )
     throw Error('无法识别的备份文件')
   const entries: { p: Paper; pdf: Blob | null }[] = []
@@ -372,19 +366,25 @@ export async function importBackup(file: File) {
       return [p.id, Number.isInteger(page) && page >= 1 && page <= p.pages ? page : 1]
     }),
   )
-  return { entries, preferences, positions }
+  return { entries, preferences, positions, writing: data.writing as Writing | undefined }
 }
 export async function restore(
   entries: { p: Paper; pdf: Blob | null }[],
   positions: Record<string, number>,
+  writing?: Writing,
 ) {
-  const tx = (await db).transaction(['papers', 'files'], 'readwrite')
+  const tx = (await db).transaction(['papers', 'files', 'settings'], 'readwrite')
+  if (writing) void tx.objectStore('settings').put(writing, 'writing')
   for (const { p, pdf } of entries) {
     void tx.objectStore('papers').put(p)
     if (pdf) void tx.objectStore('files').put(pdf, p.id)
     else void tx.objectStore('files').delete(p.id)
   }
   await tx.done
+  if (writing) {
+    pendingDraft = undefined
+    clearDraft()
+  }
   for (const { p } of entries) {
     outstanding.delete(p.id)
     localStorage.removeItem(journalKey + p.id)

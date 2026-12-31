@@ -35,6 +35,7 @@ export type PaperEdge = { target: string; kind: Relation; notes?: ComparisonNote
 export type Draft = { values: Notes; originals: Partial<Notes>; model: string; pages: number }
 export interface Paper extends Notes {
   pdfKey?: string
+  citekey?: string
   abstract?: string
   doi?: string
   arxiv?: string
@@ -60,6 +61,7 @@ export interface Paper extends Notes {
   updated: number
   finished?: number
   sample?: boolean
+  lessonId?: string
   extra: Record<string, string>
 }
 export const emptyNotes: Notes = {
@@ -107,6 +109,7 @@ export const columns: Record<string, string> = {
   datasets: '数据集名称',
   methods: '方法类别',
   dimensions: '评测维度',
+  citekey: '引用键',
 }
 export const defaults = Object.keys(columns).slice(0, 6)
 export type Column = { key: string; label: string }
@@ -183,6 +186,7 @@ const searchable = [
   'datasets',
   'methods',
   'dimensions',
+  'citekey',
   ...keys,
 ]
 export class SearchIndex {

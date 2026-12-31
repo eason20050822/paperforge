@@ -10,6 +10,11 @@ export type Citation = {
   tags: string[]
   source: string
 }
+export type BibRecord = Citation & {
+  key: string
+  entryType: string
+  fields: Record<string, string>
+}
 
 export const normalize = (s: string) => s.normalize('NFKC').replace(/\s+/g, ' ').trim()
 export function names(s: string) {
@@ -83,7 +88,7 @@ export function parseBibliography(input: string) {
   const head = /@([a-z]+)\s*([({])/gi
   const macros = new Map<string, string>()
   const definitions: string[] = []
-  const records: Citation[] = []
+  const records: BibRecord[] = []
   const errors: string[] = []
   let entry: RegExpExecArray | null
   while ((entry = head.exec(s))) {
@@ -116,6 +121,9 @@ export function parseBibliography(input: string) {
         '',
       )
       records.push({
+        key: inner.slice(0, comma).trim(),
+        entryType: type,
+        fields: f,
         title: f.title,
         authors: names(f.author || ''),
         year: f.year || f.date?.slice(0, 4) || '',

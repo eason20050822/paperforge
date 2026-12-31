@@ -5,6 +5,7 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   BookOpenText,
+  PenLine,
   Check,
   ChevronRight,
   CircleAlert,
@@ -34,8 +35,11 @@ import { readPaper } from './pdf'
 import {
   backup,
   addCards,
+  addExamples,
   importBackup,
   loadLibrary,
+  loadWriting,
+  saveWriting,
   removePaper,
   restore,
   saveEdit,
@@ -49,9 +53,12 @@ import { AssistSettings } from './AssistPanel'
 import { validConfig, disabledAssist, type AssistConfig } from './assist'
 import { Reader } from './Reader'
 import { SplitReader } from './SplitReader'
+import { WritingDesk } from './WritingDesk'
+import type { Writing } from './writing'
 import { Library, Matrix, type Shared } from './Collections'
 import { PrintReport, Publish } from './Publish'
 import { bodyIndex } from './bodyIndex'
+import { missingExamples } from './demo'
 import { GlobalSearch, IndexProgress } from './GlobalSearch'
 import { Icon, Logo, Modal, PdfIcon, type Patch } from './ui'
 import './style.css'
@@ -63,6 +70,7 @@ const routes = [
   { id: 'reader', name: '精读工作台', icon: BookOpenText },
   { id: 'matrix', name: '对比矩阵', icon: Table2 },
   { id: 'graph', name: '关系图谱', icon: Network },
+  { id: 'writing', name: '相关工作', icon: PenLine },
   { id: 'publish', name: '导出中心', icon: FileOutput },
 ]
 const path = () => location.hash.replace(/^#\/?/, '').split('/')
@@ -99,6 +107,7 @@ function App() {
     }
   }, [])
   const [trouble, setTrouble] = useState('')
+  const [writing, setWriting] = useState<Writing>()
   const [pathParts, setPathParts] = useState(path)
   const [history, setHistory] = useState<string[]>(() => getStored('recent', []))
   const [prefs, setSettings] = useState<Preferences>(() =>
@@ -141,7 +150,11 @@ function App() {
       ? left?.pages && right?.pages && left !== right
         ? 'split'
         : 'library'
-      : page === 'graph' || page === 'matrix' || page === 'publish' || page === 'library'
+      : page === 'graph' ||
+          page === 'matrix' ||
+          page === 'publish' ||
+          page === 'writing' ||
+          page === 'library'
         ? page
         : current
           ? 'reader'
@@ -170,6 +183,7 @@ function App() {
   }
   async function refresh() {
     const all = await loadLibrary()
+    setWriting(await loadWriting())
     index.current = new SearchIndex()
     all.forEach((p) => index.current.put(p))
     setPapers(all)
@@ -240,6 +254,14 @@ function App() {
       .catch(() => setTrouble('保存失败，请检查浏览器剩余空间并导出备份。'))
       .finally(() => setPending((x) => x - 1))
   }
+  function changeDraft(next: Writing) {
+    const edited = { ...next, updated: Math.max(Date.now(), next.updated + 1) }
+    setWriting(edited)
+    setPending((x) => x + 1)
+    saveWriting(edited)
+      .catch(() => setTrouble('写作稿保存失败，请先导出备份并检查浏览器剩余空间。'))
+      .finally(() => setPending((x) => x - 1))
+  }
   function go(to: string) {
     if (location.hash !== '#/' + to) window.history.pushState(null, '', '#/' + to)
     setPathParts(path())
@@ -273,6 +295,12 @@ function App() {
         ps.filter((p) => p.id !== id).map((o) => detached.find((v) => v.id === o.id) || o),
       )
       setPrefs({ selection: prefs.selection.filter((x) => x !== id) })
+      if (writing && (writing.selected.includes(id) || writing.verified.includes(id)))
+        changeDraft({
+          ...writing,
+          selected: writing.selected.filter((k) => k !== id),
+          verified: writing.verified.filter((k) => k !== id),
+        })
       if (route === 'reader' && id === current?.id) go('library')
       setModal(null)
       notify('已从本地文献库删除')
@@ -346,11 +374,25 @@ function App() {
       setModal('import')
     }
   }
+  async function restoreExamples() {
+    setModal(null)
+    setBusy('正在准备教学示例…')
+    try {
+      const n = await addExamples(papers)
+      await refresh()
+      go('library')
+      notify('已添加 ' + n + ' 篇 v3 教学示例')
+    } catch {
+      notify('示例未能添加，请检查浏览器剩余空间。')
+    } finally {
+      setBusy('')
+    }
+  }
   async function saveBackup() {
     setModal(null)
     setBusy('正在整理本地备份…')
     try {
-      download('PaperForge-' + dateText(Date.now()) + '.json', await backup(papers, prefs))
+      download('PaperForge-' + dateText(Date.now()) + '.json', await backup(papers, prefs, writing))
       notify('整库备份已生成')
     } catch {
       notify('备份失败，请检查存储空间')
@@ -362,20 +404,22 @@ function App() {
     setModal(null)
     setBusy('正在校验备份…')
     try {
-      const { entries, preferences, positions } = await importBackup(file)
+      const { entries, preferences, positions, writing: incoming } = await importBackup(file)
       const same = entries.filter((x) => lookup.has(x.p.id)).length
       if (
-        same &&
+        (same || (incoming && writing)) &&
         !confirm(
           '备份包含 ' +
             entries.length +
             ' 篇文献，恢复会覆盖 ' +
             same +
-            ' 篇相同 ID 的记录和当前设置。其他文献将保留。继续恢复？',
+            ' 篇相同 ID 的记录和当前设置。' +
+            (incoming && writing ? '当前相关工作草稿也将被备份中的草稿替换。' : '') +
+            '其他文献将保留。继续恢复？',
         )
       )
         return
-      await restore(entries, positions)
+      await restore(entries, positions, incoming)
       setSettings(preferences)
       await refresh()
       setRevision((x) => x + 1)
@@ -590,6 +634,23 @@ function App() {
               <PaperGraph shared={shared} initialId={id} />
             ) : route === 'matrix' ? (
               <Matrix shared={shared} />
+            ) : route === 'writing' ? (
+              <WritingDesk
+                key={revision}
+                shared={shared}
+                saved={writing}
+                save={changeDraft}
+                locate={(p, e) => {
+                  open(p)
+                  setHit({
+                    id: p.id,
+                    field: 'excerpt-' + e.id,
+                    label: '原文摘录',
+                    word: e.text.slice(0, 22),
+                    snippet: e.text,
+                  })
+                }}
+              />
             ) : route === 'publish' ? (
               <Publish shared={shared} />
             ) : (
@@ -682,7 +743,7 @@ function App() {
                 阅读记录
               </h3>
               <p>
-                备份含 PDF 原件、精读卡片、摘录与矩阵设置。导入时会合并文献，ID
+                备份含 PDF、精读卡片、图文摘录、对照记录、矩阵设置与写作稿。导入时会合并文献，ID
                 相同的记录在确认后覆盖。
               </p>
               <h3>
@@ -692,6 +753,14 @@ function App() {
               <p>
                 离线阅读、图谱和导出无需接入模型。示例研究使用虚构题录和模拟数据，不能作为正式参考文献。
               </p>
+              {missingExamples(papers).length > 0 && (
+                <p>
+                  <button className="link" onClick={restoreExamples}>
+                    补入 v3 教学示例（{missingExamples(papers).length} 篇）
+                  </button>
+                  　保留当前版本及其笔记。
+                </p>
+              )}
               <button
                 className="link"
                 onClick={() =>

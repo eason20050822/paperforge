@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Shared } from './Collections'
+import { examplesForSearch } from './demo'
 import { SearchIndex, statuses, type Hit } from './model'
 import { Icon, Mark, Modal, PdfIcon } from './ui'
 import { bodyIndex, useProgress } from './bodyIndex'
@@ -113,6 +114,7 @@ export function GlobalSearch({
     [shared.papers, filters],
   )
   const query = q.trim()
+  const probes = useMemo(() => examplesForSearch(shared.papers), [shared.papers])
   const showBody = !!query && (scope === 'all' || scope === 'body')
   const showMeta = scope !== 'body' || !query
   const meta = useMemo<Hit[]>(() => {
@@ -321,6 +323,23 @@ export function GlobalSearch({
           >
             重置
           </button>
+        </div>
+      )}
+      {!query && probes.length > 0 && !open && scope !== 'excerpts' && (
+        <div className="sample-probes">
+          <span>示例原句</span>
+          {probes.slice(0, 3).map((v) => (
+            <button
+              key={v}
+              onClick={() => {
+                setQ('"' + v + '"')
+                setScope('body')
+                reset()
+              }}
+            >
+              {v}
+            </button>
+          ))}
         </div>
       )}
       <div className={'query-results ' + (showBody && showMeta ? 'two-streams' : '')}>

@@ -5,6 +5,7 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
+    "test:migration": "node scripts/migration.mjs",
     "screenshot": "node scripts/capture.mjs",
     "licenses": "node scripts/licenses.mjs",
     "dev": "vite --host 127.0.0.1",

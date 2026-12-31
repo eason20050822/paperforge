@@ -335,3 +335,29 @@
     display: none;
   }
 }
+
+.sample-probes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 8px 21px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.sample-probes button {
+  background: var(--tone);
+  color: var(--copy);
+  border-radius: 5px;
+  padding: 3px 7px;
+}
+.sample-probes button:hover {
+  color: var(--accent);
+  background: var(--tint);
+}
+@media (max-width: 580px) {
+  .sample-probes button:not(:first-of-type) {
+    display: none;
+  }
+}

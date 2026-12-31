@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -33,6 +35,8 @@ jobs:
           npx playwright install --with-deps chromium
           sudo apt-get install -y fonts-noto-cjk
       - run: npm run e2e
+      - name: Verify offline upgrades from the published v1 and v2 builds
+        run: npm run test:migration
       - name: Save failed browser traces
         uses: actions/upload-artifact@v4
         if: failure()

@@ -280,6 +280,9 @@ export function Publish({ shared }: { shared: Shared }) {
                 <option value="year">发表年份</option>
               </select>
               <p>同一篇文献只列一次。参考文献按正文首次出现的顺序编号。</p>
+              <button className="link" onClick={() => (location.hash = '/writing')}>
+                打开相关工作写作台 ↗
+              </button>
             </>
           ) : (
             <>
