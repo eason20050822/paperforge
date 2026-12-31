@@ -10,10 +10,20 @@ export type BodyMessage =
   | { kind: 'add'; pages: PageText[] }
   | { kind: 'query'; q: string; ids: string[]; limit: number }
 
+// Some embedded fonts map a shared glyph to a radical (e.g. U+2F42), not
+// the ordinary Han character. Keep all offsets, subscripts and punctuation.
+export function normalizePdfHan(s: string) {
+  return s.replace(/[\u2f00-\u2fd5\u2ed3]/g, (c) => (c === '\u2ed3' ? '长' : c.normalize('NFKC')))
+}
+
 export const splitTerms = (s: string) =>
   Array.from(
     new Set(
-      (s.toLowerCase().match(/"[^"]+"|“[^”]+”|[^\s"“”]+/gu) || [])
+      (
+        normalizePdfHan(s)
+          .toLowerCase()
+          .match(/"[^"]+"|“[^”]+”|[^\s"“”]+/gu) || []
+      )
         .map((t) => t.replace(/^["“]|["”]$/gu, '').trim())
         .filter(Boolean),
     ),
@@ -45,7 +55,7 @@ export function fold(text: string, offsets?: number[]) {
       i++
       continue
     }
-    const f = c
+    const f = (c === '\u2ed3' ? '长' : c)
       .normalize('NFKC')
       .toLowerCase()
       .replace(/[\s\u00ad\u200b\ufeff]/gu, '')
@@ -187,10 +197,11 @@ export class BodyIndex {
     const key = page.id + ':' + page.page
     const old = this.keys.get(key)
     if (old !== undefined) this.remove(old)
-    const compact = fold(page.text)
+    const text = normalizePdfHan(page.text)
+    const compact = fold(text)
     if (!compact) return
     const n = this.next++
-    this.pages.set(n, { ...page, compact })
+    this.pages.set(n, { ...page, text, compact })
     this.keys.set(key, n)
     for (const g of grams(compact)) {
       // grams() is already unique on each page. Append-only numeric arrays
@@ -304,5 +315,5 @@ export function matchWindow(raw: string, hit: Phrase) {
     .replace(/(\p{Script=Han})\s+(?=\p{Script=Han})/gu, '$1')
     .replace(/\s+/gu, ' ')
     .trim()
-  return { begin, end, start, until, sentence }
+  return { begin, end, start, until, sentence: normalizePdfHan(sentence) }
 }

@@ -25,7 +25,7 @@ import { openPDF, readPage } from './pdf'
 import { getPDF } from './storage'
 import { download } from './export'
 import { Icon, type Notify } from './ui'
-import { occurrences, matchWindow, type Phrase } from './fulltext'
+import { occurrences, matchWindow, normalizePdfHan, type Phrase } from './fulltext'
 import { useSnip } from './RegionTools'
 import { bounds } from './region'
 
@@ -78,8 +78,8 @@ function findQuote(layer: HTMLElement, quote: string) {
     offsets.push(text.length)
     text += span.textContent!.replace(/\s/g, '')
   }
-  const phrase = quote.replace(/\s/g, '')
-  const begin = text.indexOf(phrase)
+  const phrase = normalizePdfHan(quote.replace(/\s/g, ''))
+  const begin = normalizePdfHan(text).indexOf(phrase)
   if (begin < 0 || !phrase) return []
   function locate(index: number) {
     const n = offsets.findLastIndex((pos) => pos <= index)
@@ -572,7 +572,7 @@ export function PdfView({
       setClip(undefined)
       return
     }
-    const text = sel.toString().replace(/\s+/g, ' ').trim()
+    const text = normalizePdfHan(sel.toString().replace(/\s+/g, ' ').trim())
     if (!text) return
     const rect = range.getBoundingClientRect(),
       bounds = frame.current!.getBoundingClientRect()

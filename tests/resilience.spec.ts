@@ -70,8 +70,13 @@ test('离线导入长篇 PDF，跳过图像页，索引与笔记在重开后可�
   await expect(p.locator('.body-results .pointed')).toBeInViewport()
 })
 
-async function readPrint(p: Page) {
-  const data = await p.pdf({ preferCSSPageSize: true, printBackground: true, tagged: true })
+async function readPrint(p: Page, name: string) {
+  const data = await p.pdf({
+    preferCSSPageSize: true,
+    printBackground: true,
+    tagged: true,
+    path: test.info().outputPath(name + '.pdf'),
+  })
   const task = getDocument({ data: Uint8Array.from(data), verbosity: 0, useSystemFonts: true })
   const pages: string[] = []
   try {
@@ -85,6 +90,8 @@ async function readPrint(p: Page) {
       const text = content.items
         .map((x) => ('str' in x ? x.str : ''))
         .join('')
+        // Chromium on Linux may map 文 to its compatibility form ⽂ (U+2F42).
+        .normalize('NFKC')
         .replace(/\s/g, '')
       // Reject blank sheets carrying only the running footer.
       expect(text.replace(/\d+\/\d+$/, '').length, 'Empty page ' + i).toBeGreaterThan(0)
@@ -147,7 +154,7 @@ test('12 篇 A4 合集与长综述打印后回读，保留图表、末行、对�
   await p
     .locator('.print-figure img')
     .evaluateAll((imgs) => Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())))
-  const notes = await readPrint(p)
+  const notes = await readPrint(p, 'collection')
   expect(notes.images).toBeGreaterThanOrEqual(6)
   expect(notes.pages.length).toBeGreaterThan(15)
   for (const key of [
@@ -169,9 +176,13 @@ test('12 篇 A4 合集与长综述打印后回读，保留图表、末行、对�
         'ENDOFWRITING',
     )
   await p.getByLabel('引用格式').selectOption('apa')
-  const draft = await readPrint(p)
+  const draft = await readPrint(p, 'writing')
   expect(draft.pages.length).toBeGreaterThan(1)
   expect(draft.text.split('CASESTART')).toHaveLength(116)
   for (const key of ['ENDOFWRITING', '参考文献', 'Chen', 'Wu'])
     expect(draft.text.includes(key), key).toBeTruthy()
+  const end = draft.text.indexOf('ENDOFWRITING')
+  const refs = draft.text.lastIndexOf('参考文献')
+  expect(refs).toBeGreaterThan(end)
+  expect(draft.text.slice(refs)).toMatch(/Chen.*Wu/)
 })

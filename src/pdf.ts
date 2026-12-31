@@ -2,6 +2,7 @@ import { getDocument, PDFWorker, type PDFDocumentProxy } from 'pdfjs-dist'
 import InlinePDFWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline'
 import assets from 'virtual:paperforge-assets'
 import { emptyNotes, makeBib, type Paper } from './model'
+import { normalizePdfHan } from './fulltext'
 
 // A single inline classic worker also runs under file:// in Chromium.
 export const makePDFWorker = () => PDFWorker.create({ port: new InlinePDFWorker() })
@@ -37,11 +38,13 @@ export function exampleBlob(id: string) {
 export async function readPage(doc: PDFDocumentProxy, n: number) {
   const page = await doc.getPage(n)
   const content = await page.getTextContent()
-  return content.items
-    .flatMap((item) => ('str' in item ? [item.str + (item.hasEOL ? '\n' : '')] : []))
-    .join(' ')
-    .replace(/[ \t]+/g, ' ')
-    .trim()
+  return normalizePdfHan(
+    content.items
+      .flatMap((item) => ('str' in item ? [item.str + (item.hasEOL ? '\n' : '')] : []))
+      .join(' ')
+      .replace(/[ \t]+/g, ' ')
+      .trim(),
+  )
 }
 export async function readPaper(file: File) {
   const task = openPDF(await file.arrayBuffer())

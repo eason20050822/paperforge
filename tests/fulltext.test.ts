@@ -8,10 +8,27 @@ import {
   blankFilters,
   matchesFilters,
   splitTerms,
+  normalizePdfHan,
 } from '../src/fulltext'
 import { SearchIndex, emptyNotes, type Paper } from '../src/model'
 const block = (id: string, page: number, text: string, stamp = 'v1') => ({ id, page, text, stamp })
 describe('PDF page index', () => {
+  it('restores Han glyphs printed as radical characters without changing offsets, formulae or punctuation', () => {
+    const raw = '参考⽂献。⻓尾实体对⽐，H₂O 与 x²。'
+    const normal = '参考文献。长尾实体对比，H₂O 与 x²。'
+    expect(normalizePdfHan(raw)).toBe(normal)
+    expect(normal.length).toBe(raw.length)
+    const db = new BodyIndex()
+    db.put(block('linux', 1, raw))
+    expect(db.query('参考文献').count).toBe(1)
+    const hit = db.query('长尾实体对比').hits[0]
+    expect(hit.snippet).toContain('长尾实体对比')
+    expect(matchWindow(raw, hit.matches[0])).toMatchObject({
+      begin: 5,
+      end: 11,
+      sentence: '长尾实体对比，H₂O 与 x²。',
+    })
+  })
   it('maps Han text, ligatures, fullwidth numbers and broken words back to original spans', () => {
     const offsets: number[] = []
     const raw = '实体 \n 链接: ﬁne-tune ２０２５ / evalua-\n tion'
