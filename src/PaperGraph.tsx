@@ -285,10 +285,10 @@ function NetworkMap({
   )
 }
 
-export function PaperGraph({ shared }: { shared: Shared }) {
+export function PaperGraph({ shared, initialId }: { shared: Shared; initialId?: string }) {
   const { papers, open, patch } = shared
   const [visible, show] = useState(types)
-  const [id, setId] = useState('')
+  const [id, setId] = useState(initialId || '')
   const [timeline, setTimeline] = useState(false)
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -441,41 +441,72 @@ export function PaperGraph({ shared }: { shared: Shared }) {
               </button>
             )}
           </div>
-          {related.map((e, i) => {
-            const outgoing = e.source === selected,
-              neighbor = outgoing ? e.target : e.source
-            return (
-              <div className="connection" key={i}>
-                <button onClick={() => pick(neighbor)}>
-                  <small className={e.kind}>
-                    {e.label
-                      ? outgoing || e.label === '对比'
-                        ? e.label
-                        : '被' + e.label
-                      : e.kind === 'manual'
-                        ? '手动关系'
-                        : facets[e.kind]}
-                  </small>
-                  <span>{neighbor.label}</span>
-                </button>
-                {e.label && (
-                  <Icon
-                    label={'删除关系 ' + neighbor.label}
-                    onClick={() => {
-                      const src = e.source.paper!
-                      patch(src, {
-                        edges: src.edges!.filter(
-                          (x) => x.target !== e.target.id || x.kind !== e.label,
-                        ),
-                      })
-                    }}
-                  >
-                    <Trash2 />
-                  </Icon>
-                )}
-              </div>
-            )
-          })}
+          {[...related]
+            .sort((a, b) => Number(!!b.label) - Number(!!a.label))
+            .map((e, i) => {
+              const outgoing = e.source === selected,
+                neighbor = outgoing ? e.target : e.source
+              const notes = e.label
+                ? e.source.paper?.edges?.find((x) => x.target === e.target.id && x.kind === e.label)
+                    ?.notes
+                : undefined
+              return (
+                <div key={i}>
+                  <div className="connection">
+                    <button onClick={() => pick(neighbor)}>
+                      <small className={e.kind}>
+                        {e.label
+                          ? outgoing || e.label === '对比'
+                            ? e.label
+                            : '被' + e.label
+                          : e.kind === 'manual'
+                            ? '手动关系'
+                            : facets[e.kind]}
+                      </small>
+                      <span>{neighbor.label}</span>
+                    </button>
+                    {e.label && (
+                      <Icon
+                        label={'删除关系 ' + neighbor.label}
+                        onClick={() => {
+                          const src = e.source.paper!
+                          if (
+                            notes?.length &&
+                            !confirm(
+                              '此关系包含 ' +
+                                notes.length +
+                                ' 条对照记录，删除后将一并移除。继续吗？',
+                            )
+                          )
+                            return
+                          patch(src, {
+                            edges: src.edges!.filter(
+                              (x) => x.target !== e.target.id || x.kind !== e.label,
+                            ),
+                          })
+                        }}
+                      >
+                        <Trash2 />
+                      </Icon>
+                    )}
+                  </div>
+                  {notes?.map((n) => (
+                    <button
+                      className="linked-observation"
+                      key={n.id}
+                      onClick={() => {
+                        location.hash = '/split/' + e.source.id + '/' + e.target.id + '/' + n.id
+                      }}
+                    >
+                      <span>{n.note}</span>
+                      <small>
+                        双篇对照　p.{n.sourcePage} / p.{n.targetPage} ↗
+                      </small>
+                    </button>
+                  ))}
+                </div>
+              )
+            })}
           {!related.length && (
             <p className="subtle">共享概念或添加手动关系后，连接会显示在这里。</p>
           )}

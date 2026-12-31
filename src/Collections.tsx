@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clipboard,
   Columns3,
+  Columns2,
   Download,
   FileCode2,
   FileText,
@@ -16,6 +17,7 @@ import {
   Plus,
   Search,
   Table2,
+  Grid2x2,
   Trash2,
   X,
 } from 'lucide-react'
@@ -44,6 +46,8 @@ import {
   type Patch,
 } from './ui'
 import type { Preferences } from './storage'
+import { canCompare, comparePath } from './comparison'
+import { GapMatrix } from './GapMatrix'
 
 export type Shared = {
   papers: Paper[]
@@ -67,6 +71,8 @@ function match(p: Paper, query: string) {
     p.abstract,
     p.doi,
     p.arxiv,
+    ...(p.methods || []),
+    ...(p.dimensions || []),
     ...(p.topics || []),
     ...(p.datasets || []),
     ...p.tags,
@@ -236,6 +242,22 @@ export function Picker({
   )
 }
 
+function CompareButton({ selected }: { selected: Paper[] }) {
+  const enabled = canCompare(selected)
+  return (
+    <button
+      className="btn compare-open"
+      disabled={!enabled}
+      title={enabled ? '并排阅读所选的两篇 PDF' : '请勾选两篇带 PDF 的文献'}
+      onClick={() => {
+        if (enabled) location.hash = comparePath(selected[0], selected[1])
+      }}
+    >
+      <Columns2 />
+      并排阅读
+    </button>
+  )
+}
 export function Library({
   shared,
   remove,
@@ -261,6 +283,7 @@ export function Library({
           ' 篇已吃透'
         }
       >
+        <CompareButton selected={selected} />
         <button
           className="btn"
           disabled={!selected.length}
@@ -476,7 +499,9 @@ function ColumnEditor({ shared, close }: { shared: Shared; close: () => void }) 
 export function Matrix({ shared }: { shared: Shared }) {
   const { selected, open, patch, prefs, notify } = shared
   const cols = prefs.columns
-  const { filtered, controls, q } = useFilters(selected, true)
+  const [heat, setHeat] = useState(false)
+  const [all, setAll] = useState(selected.length < 2)
+  const { filtered, controls, q } = useFilters(heat && all ? shared.papers : selected, !heat)
   const { heading, sorted } = useSort(filtered)
   const [modal, setModal] = useState<'columns' | 'picker' | 'Markdown' | 'LaTeX' | null>(null)
   const [copied, setCopied] = useState('')
@@ -494,18 +519,53 @@ export function Matrix({ shared }: { shared: Shared }) {
     <div className="section-page matrix">
       <Head
         title="对比矩阵"
-        desc={'已选 ' + selected.length + ' 篇 · ' + cols.length + ' 个对比维度'}
+        desc={
+          heat
+            ? '按文献篇数统计方法与研究条件的共现'
+            : '已选 ' + selected.length + ' 篇 · ' + cols.length + ' 个对比维度'
+        }
       >
-        <button className="btn" onClick={() => setModal('columns')}>
-          <Columns3 />
-          设置列
+        {canCompare(selected) && <CompareButton selected={selected} />}
+        <button className="btn" onClick={() => setHeat(!heat)}>
+          {heat ? (
+            <>
+              <Table2 />
+              对比表格
+            </>
+          ) : (
+            <>
+              <Grid2x2 />
+              研究空白
+            </>
+          )}
         </button>
+        {!heat && (
+          <button className="btn" onClick={() => setModal('columns')}>
+            <Columns3 />
+            设置列
+          </button>
+        )}
         <button className="btn primary" onClick={() => setModal('picker')}>
           <ListChecks />
           选择文献
         </button>
       </Head>
-      {valid ? (
+      {heat ? (
+        <>
+          <div className="toolbar">
+            {controls}
+            <select
+              value={all ? 'all' : 'selected'}
+              aria-label="热力图范围"
+              onChange={(e) => setAll(e.target.value === 'all')}
+            >
+              <option value="selected">已选文献 · {selected.length}</option>
+              <option value="all">整个文献库 · {shared.papers.length}</option>
+            </select>
+          </div>
+          <GapMatrix papers={filtered} shared={shared} />
+        </>
+      ) : valid ? (
         <>
           <div className="toolbar">
             {controls}

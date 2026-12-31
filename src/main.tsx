@@ -48,6 +48,7 @@ import { PaperGraph } from './PaperGraph'
 import { AssistSettings } from './AssistPanel'
 import { validConfig, disabledAssist, type AssistConfig } from './assist'
 import { Reader } from './Reader'
+import { SplitReader } from './SplitReader'
 import { Library, Matrix, type Shared } from './Collections'
 import { PrintReport, Publish } from './Publish'
 import { bodyIndex } from './bodyIndex'
@@ -127,18 +128,24 @@ function App() {
   const picker = useRef<HTMLInputElement>(null),
     json = useRef<HTMLInputElement>(null)
   const index = useRef(new SearchIndex())
-  const [page, id] = pathParts
+  const [page, id, secondId, anchor] = pathParts
   const lookup = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers])
   const recent = Array.from(new Set([...history, ...lookup.keys()]))
     .map((k) => lookup.get(k))
     .filter((p): p is Paper => !!p)
   const current = lookup.get(id) || recent[0]
+  const left = lookup.get(id),
+    right = lookup.get(secondId)
   const route =
-    page === 'graph' || page === 'matrix' || page === 'publish' || page === 'library'
-      ? page
-      : current
-        ? 'reader'
+    page === 'split'
+      ? left?.pages && right?.pages && left !== right
+        ? 'split'
         : 'library'
+      : page === 'graph' || page === 'matrix' || page === 'publish' || page === 'library'
+        ? page
+        : current
+          ? 'reader'
+          : 'library'
   const selected = prefs.selection.map((id) => lookup.get(id)).filter((p): p is Paper => !!p)
   useEffect(() => {
     if (ready) bodyIndex.sync(papers, current?.id)
@@ -189,8 +196,11 @@ function App() {
       localStorage.setItem('recent', JSON.stringify(recentIds))
     }
     document.title =
-      (route === 'reader' && current ? current.title : routes.find((x) => x.id === route)?.name) +
-      ' · PaperForge'
+      (route === 'split'
+        ? '双篇对照'
+        : route === 'reader' && current
+          ? current.title
+          : routes.find((x) => x.id === route)?.name) + ' · PaperForge'
   }, [route, current?.id, ready, current?.title])
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme
@@ -258,6 +268,7 @@ function App() {
         }))
       await removePaper(id, detached)
       index.current.delete(id)
+      detached.forEach((p) => index.current.put(p))
       setPapers((ps) =>
         ps.filter((p) => p.id !== id).map((o) => detached.find((v) => v.id === o.id) || o),
       )
@@ -388,12 +399,16 @@ function App() {
   const shared: Shared = { papers, selected, prefs, setPrefs, open, patch, notify }
   const close = () => setModal(null)
   const chooseFiles = () => picker.current?.click()
-  const pageTitle = routes.find((r) => r.id === route)!.name
+  const pageTitle = route === 'split' ? '双篇对照' : routes.find((r) => r.id === route)!.name
   return (
     <>
       <div
         className={
-          'app ' + (nav ? 'nav-open ' : '') + (compact ? 'compact ' : '') + (focus ? 'focused' : '')
+          'app ' +
+          (nav ? 'nav-open ' : '') +
+          (compact ? 'compact ' : '') +
+          (focus ? 'focused' : '') +
+          (route === 'split' ? ' split-mode' : '')
         }
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) {
@@ -449,7 +464,7 @@ function App() {
             {routes.map(({ id, name, icon: Glyph }) => (
               <button
                 key={id}
-                className={route === id ? 'active' : ''}
+                className={route === id || (route === 'split' && id === 'library') ? 'active' : ''}
                 onClick={() => go(id === 'reader' && current ? 'reader/' + current.id : id)}
               >
                 <Glyph />
@@ -562,8 +577,17 @@ function App() {
                 toggleFocus={() => setFocus(!focus)}
                 remove={() => remove(current)}
               />
+            ) : route === 'split' && left && right ? (
+              <SplitReader
+                key={left.id + ':' + right.id + ':' + revision}
+                shared={shared}
+                left={left}
+                right={right}
+                anchor={anchor}
+                query={hit?.word}
+              />
             ) : route === 'graph' ? (
-              <PaperGraph shared={shared} />
+              <PaperGraph shared={shared} initialId={id} />
             ) : route === 'matrix' ? (
               <Matrix shared={shared} />
             ) : route === 'publish' ? (
@@ -598,7 +622,11 @@ function App() {
             index={index.current}
             close={close}
             jump={(h) => {
-              go('reader/' + h.id)
+              go(
+                h.field.startsWith('pair-')
+                  ? 'split/' + h.id + '/' + h.field.slice(5)
+                  : 'reader/' + h.id,
+              )
               setHit(h)
             }}
           />
@@ -723,7 +751,13 @@ function App() {
       </div>
       {(printing || route === 'publish') && (
         <PrintReport
-          ps={route === 'reader' && current ? [current] : selected}
+          ps={
+            route === 'split' && left && right
+              ? [left, right]
+              : route === 'reader' && current
+                ? [current]
+                : selected
+          }
           cols={prefs.columns}
         />
       )}

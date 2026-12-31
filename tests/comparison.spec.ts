@@ -1,0 +1,128 @@
+import {
+  test,
+  expect,
+  button,
+  enter,
+  exportJSON,
+  restoreJSON,
+  findText,
+  type Page,
+} from './workbench'
+import { readFile } from 'node:fs/promises'
+async function openPair(p: Page) {
+  await p.getByRole('button', { name: /^文献库/ }).click()
+  const clear = button(p, '清空选择')
+  if (await clear.isVisible()) await clear.click()
+  await expect(button(p, '并排阅读')).toBeDisabled()
+  for (const n of [0, 1])
+    await p.locator('.library-table tbody tr').nth(n).locator('label.check').click()
+  await button(p, '并排阅读').click()
+  await expect(p.locator('.pair-pane .paper-page[data-page="1"][data-rendered=yes]')).toHaveCount(2)
+}
+const pane = (page: Page, side: string) =>
+  page.getByRole('region', { name: side + '篇', exact: true })
+test('双篇独立缩放与联动翻页，记录从图谱、备份及搜索回到原页', async ({ page: p }) => {
+  await enter(p)
+  await openPair(p)
+  const l = pane(p, '左'),
+    r = pane(p, '右')
+  await l.getByLabel('放大', { exact: true }).click()
+  await expect(l.locator('.scale')).toHaveText('110%')
+  await expect(r.locator('.scale')).toHaveText('100%')
+  await r.getByLabel('下一页').click()
+  await expect(r.locator('.page-no')).toHaveValue('2')
+  await expect(l.locator('.page-no')).toHaveValue('1')
+  await button(p, '同步翻页').click()
+  await expect(l.locator('.page-no')).toHaveValue('2')
+  await r.getByLabel('下一页').click()
+  await expect(l.locator('.page-no')).toHaveValue('3')
+  await button(p, '取消同步翻页').click()
+  await l.getByLabel('上一页').click()
+  const message = '候选重排与规则检查的取舍'
+  await p.getByLabel('对照记录', { exact: true }).fill(message)
+  await button(p, '写入图谱').click()
+  await button(p, '交换左右文献').click()
+  await p.getByLabel('对照关系').selectOption('承接')
+  await p.getByLabel('对照记录', { exact: true }).fill('增加了来源句核验')
+  await p.getByLabel('对照记录', { exact: true }).press('Control+Enter')
+  await button(p, '记录 2').click()
+  await expect(p.locator('.pair-history')).toContainText('p.3 / p.2')
+  await button(p, '查看对照图谱').click()
+  const edge = p.locator('.linked-observation').filter({ hasText: message })
+  await expect(edge).toContainText('p.2 / p.3')
+  await edge.click()
+  await expect(p.locator('.pair-history .pinned')).toContainText(message)
+  const json = await exportJSON(p)
+  expect(json.version).toBe(3)
+  expect(
+    json.entries.flatMap((row: { paper: { edges?: unknown[] } }) => row.paper.edges || []),
+  ).toHaveLength(2)
+  await restoreJSON(p, json)
+  await findText(p, message)
+  await p.locator('.meta-results button').filter({ hasText: message }).click()
+  await expect(p.locator('.pair-history .pinned mark')).toHaveText(message)
+  await expect(l.locator('.page-no')).toHaveValue('2')
+  await expect(r.locator('.page-no')).toHaveValue('3')
+  await p.locator('.pair-history .pinned').getByLabel('编辑对照记录').click()
+  await p.getByLabel('修改对照内容').fill('二次修订')
+  await button(p, '保存对照修改').click()
+  await p.reload()
+  await expect(p.locator('.pair-history .pinned')).toContainText('二次修订')
+  p.once('dialog', (d) => d.accept())
+  await p.locator('.pair-history .pinned').getByLabel('删除对照记录').click()
+  await expect(button(p, '记录 1')).toBeVisible()
+})
+
+test('热力矩阵按评测维度与标签切片，查看依据、修正分类并导出', async ({ page: p }) => {
+  await enter(p)
+  await button(p, '对比矩阵').click()
+  await button(p, '研究空白').click()
+  await p.getByLabel('热力图范围').selectOption('all')
+  const point = button(p, '图神经网络 × ED-1K · 1 篇')
+  await point.click()
+  await expect(p.locator('.gap-results')).toContainText('长尾实体')
+  await button(p, '图神经网络 × Tail-500 · 未覆盖').click()
+  await expect(p.locator('.gap-idea')).toContainText('待核实')
+  await expect(p.locator('.gap-results')).toContainText('TailLink')
+  await p.getByLabel('按评测维度筛选').selectOption('f1')
+  await expect(button(p, '图神经网络 × ED-1K · 未覆盖')).toBeVisible()
+  await p.getByLabel('研究空白横轴').selectOption('scenes')
+  await p.getByLabel('按标签筛选').selectOption('实体消歧')
+  await button(p, '图神经网络 × 实体消歧 · 1 篇').click()
+  await p
+    .locator('.gap-results')
+    .getByLabel(/校正分类/)
+    .click()
+  await p.getByLabel(/方法类别（/).fill('图融合、双编码器')
+  await p.getByLabel(/评测维度（/).fill('误差')
+  await button(p, '保存题录').click()
+  await expect(button(p, '图融合 × 实体消歧 · 1 篇')).toBeVisible()
+  const dl = p.waitForEvent('download')
+  await button(p, '导出热力矩阵 Markdown').click()
+  const text = await readFile(await (await dl).path(), 'utf8')
+  expect(text).toContain('双编码器')
+  await button(p, '对比表格').click()
+  await expect(p.locator('.matrix-table')).toBeVisible()
+})
+
+test('离线单文件 · 手机切换双篇，热力表横向滚动不撑开页面', async ({ page: p }) => {
+  await enter(p, true)
+  await openPair(p)
+  await p.setViewportSize({ width: 375, height: 812 })
+  await button(p, '右篇 · p.1').click()
+  await pane(p, '右').getByLabel('下一页').click()
+  await expect(button(p, '右篇 · p.2')).toBeVisible()
+  await button(p, '左篇 · p.1').click()
+  await p.getByLabel('对照记录', { exact: true }).fill('手机比较测试')
+  await button(p, '写入图谱').click()
+  await button(p, '记录 1').click()
+  await expect(p.locator('.pair-history')).toContainText('手机比较测试')
+  await button(p, '收起对照记录').click()
+  await button(p, '返回文献库').click()
+  await button(p, '对比所选（2）').click()
+  await button(p, '研究空白').click()
+  await p.getByLabel('热力图范围').selectOption('all')
+  await p.locator('.level-0').first().click()
+  await expect(p.locator('.gap-detail')).toContainText('待核实')
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+})

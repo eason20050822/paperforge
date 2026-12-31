@@ -24,7 +24,14 @@ export interface Excerpt {
 }
 export const relations = ['承接', '对比', '改进'] as const
 export type Relation = (typeof relations)[number]
-export type PaperEdge = { target: string; kind: Relation }
+export type ComparisonNote = {
+  id: string
+  note: string
+  sourcePage: number
+  targetPage: number
+  at: number
+}
+export type PaperEdge = { target: string; kind: Relation; notes?: ComparisonNote[] }
 export type Draft = { values: Notes; originals: Partial<Notes>; model: string; pages: number }
 export interface Paper extends Notes {
   pdfKey?: string
@@ -32,6 +39,8 @@ export interface Paper extends Notes {
   doi?: string
   arxiv?: string
   topics?: string[]
+  methods?: string[]
+  dimensions?: string[]
   datasets?: string[]
   edges?: PaperEdge[]
   draft?: Draft
@@ -96,6 +105,8 @@ export const columns: Record<string, string> = {
   arxiv: 'arXiv',
   topics: '研究主题',
   datasets: '数据集名称',
+  methods: '方法类别',
+  dimensions: '评测维度',
 }
 export const defaults = Object.keys(columns).slice(0, 6)
 export type Column = { key: string; label: string }
@@ -170,6 +181,8 @@ const searchable = [
   'arxiv',
   'topics',
   'datasets',
+  'methods',
+  'dimensions',
   ...keys,
 ]
 export class SearchIndex {
@@ -182,6 +195,9 @@ export class SearchIndex {
       .map((k) => [k, value(p, k)])
       .concat(
         p.excerpts.map((e) => ['excerpt-' + e.id, excerptText(e)]),
+        (p.edges || []).flatMap((edge) =>
+          (edge.notes || []).map((note) => ['pair-' + edge.target + '/' + note.id, note.note]),
+        ),
         Object.entries(p.extra),
       )
     const items = pairs.map(([key, text]) => ({ key, text, lower: text.toLowerCase() }))
@@ -236,7 +252,9 @@ export class SearchIndex {
             ? '标题'
             : item.key.startsWith('excerpt-')
               ? '原文摘录'
-              : columns[item.key] || '自定义列',
+              : item.key.startsWith('pair-')
+                ? '双篇对照'
+                : columns[item.key] || '自定义列',
         snippet: (start ? '…' : '') + item.text.slice(start, start + 116),
         word,
       })

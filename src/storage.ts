@@ -201,7 +201,15 @@ export interface Preferences {
 }
 export async function backup(ps: Paper[], preferences: Preferences) {
   // Keep the old envelope for libraries that have no authored v3 data.
-  const version = ps.some((p) => p.excerpts.some((e) => e.region && !e.region.example)) ? 3 : 2
+  const version = ps.some(
+    (p) =>
+      p.excerpts.some((e) => e.region && !e.region.example) ||
+      p.edges?.some((e) => e.notes?.length) ||
+      p.methods?.length ||
+      p.dimensions?.length,
+  )
+    ? 3
+    : 2
   const positions = Object.fromEntries(
     ps.map((p) => [p.id, Number(localStorage.getItem('page-' + p.id)) || 1]),
   )
@@ -245,14 +253,31 @@ export function validate(p: Paper) {
     ['abstract', 'doi', 'arxiv'].every(
       (k) => p[k as keyof Paper] === undefined || typeof p[k as keyof Paper] === 'string',
     ) &&
-    [p.topics, p.datasets].every(
+    [p.topics, p.datasets, p.methods, p.dimensions].every(
       (a) => a === undefined || (Array.isArray(a) && a.every((t) => typeof t === 'string')),
     ) &&
     (p.edges === undefined ||
       (Array.isArray(p.edges) &&
         p.edges.every(
           (e) =>
-            e && typeof e.target === 'string' && e.target !== p.id && relations.includes(e.kind),
+            e &&
+            typeof e.target === 'string' &&
+            e.target !== p.id &&
+            relations.includes(e.kind) &&
+            (e.notes === undefined ||
+              (Array.isArray(e.notes) &&
+                e.notes.every(
+                  (v) =>
+                    v &&
+                    typeof v.id === 'string' &&
+                    /^[a-z0-9-]+$/i.test(v.id) &&
+                    typeof v.note === 'string' &&
+                    Number.isFinite(v.at) &&
+                    Number.isInteger(v.sourcePage) &&
+                    v.sourcePage > 0 &&
+                    Number.isInteger(v.targetPage) &&
+                    v.targetPage > 0,
+                ))),
         ))) &&
     (!p.draft ||
       (typeof p.draft.model === 'string' &&

@@ -146,6 +146,8 @@ export function Metadata({ p, close, patch }: { p: Paper; close: () => void; pat
     venue: p.venue,
     topics: (p.topics || []).join('、'),
     datasets: (p.datasets || []).join('、'),
+    methods: (p.methods || []).join('、'),
+    dimensions: (p.dimensions || []).join('、'),
     abstract: p.abstract || '',
     doi: p.doi || '',
     arxiv: p.arxiv || '',
@@ -153,7 +155,7 @@ export function Metadata({ p, close, patch }: { p: Paper; close: () => void; pat
   return (
     <Modal title="编辑题录" close={close}>
       <form
-        className="form"
+        className="form paper-meta"
         onSubmit={(e) => {
           e.preventDefault()
           if (meta.title.trim()) {
@@ -161,6 +163,8 @@ export function Metadata({ p, close, patch }: { p: Paper; close: () => void; pat
               ...meta,
               topics: splitConcepts(meta.topics),
               datasets: splitConcepts(meta.datasets),
+              methods: splitConcepts(meta.methods),
+              dimensions: splitConcepts(meta.dimensions),
               title: meta.title.trim(),
               ...(p.bibtex === makeBib(p) ? { bibtex: makeBib({ ...p, ...meta }) } : {}),
             })
@@ -168,30 +172,43 @@ export function Metadata({ p, close, patch }: { p: Paper; close: () => void; pat
           }
         }}
       >
-        {(['title', 'authors', 'year', 'venue', 'topics', 'datasets', 'doi', 'arxiv'] as const).map(
-          (k, i) => (
-            <label key={k}>
-              {
-                [
-                  '论文标题',
-                  '作者',
-                  '年份',
-                  '出处',
-                  '研究主题（多个用顿号分隔）',
-                  '数据集名称（多个用顿号分隔）',
-                  'DOI',
-                  'arXiv 编号',
-                ][i]
-              }
-              <input
-                data-focus={i === 0 ? '' : undefined}
-                required={i === 0}
-                value={meta[k]}
-                onChange={(e) => setMeta({ ...meta, [k]: e.target.value })}
-              />
-            </label>
-          ),
-        )}
+        {(
+          [
+            'title',
+            'authors',
+            'year',
+            'venue',
+            'topics',
+            'datasets',
+            'methods',
+            'dimensions',
+            'doi',
+            'arxiv',
+          ] as const
+        ).map((k, i) => (
+          <label key={k}>
+            {
+              [
+                '论文标题',
+                '作者',
+                '年份',
+                '出处',
+                '研究主题（多个用顿号分隔）',
+                '数据集名称（多个用顿号分隔）',
+                '方法类别（多个用顿号分隔）',
+                '评测维度（多个用顿号分隔）',
+                'DOI',
+                'arXiv 编号',
+              ][i]
+            }
+            <input
+              data-focus={i === 0 ? '' : undefined}
+              required={i === 0}
+              value={meta[k]}
+              onChange={(e) => setMeta({ ...meta, [k]: e.target.value })}
+            />
+          </label>
+        ))}
         <label>
           摘要
           <textarea
@@ -463,11 +480,14 @@ export function Reader({
                 </p>
               </details>
             )}
-            {hit && ['topics', 'datasets', 'doi', 'arxiv'].includes(hit.field) && (
-              <div className="search-meta">
-                <Mark text={hit.snippet} q={word} />
-              </div>
-            )}
+            {hit &&
+              ['topics', 'datasets', 'methods', 'dimensions', 'doi', 'arxiv'].includes(
+                hit.field,
+              ) && (
+                <div className="search-meta">
+                  <Mark text={hit.snippet} q={word} />
+                </div>
+              )}
             <AssistBar p={p} patch={patch} config={config} />
           </div>
           {tab === 'notes' ? (

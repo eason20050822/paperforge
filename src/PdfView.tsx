@@ -342,6 +342,8 @@ function Directory({
 export function PdfView({
   p,
   nav,
+  active = true,
+  onPage,
   add,
   notify,
   focus,
@@ -349,6 +351,8 @@ export function PdfView({
 }: {
   p: Paper
   nav: Nav | null
+  active?: boolean
+  onPage?: (n: number) => void
   add: (e: Excerpt) => void
   notify: Notify
   focus: boolean
@@ -360,6 +364,9 @@ export function PdfView({
     Math.min(p.pages, Number(localStorage.getItem('page-' + p.id)) || 1),
   )
   const [entry, setEntry] = useState(String(page))
+  useEffect(() => {
+    onPage?.(page)
+  }, [page])
   const [directory, setDirectory] = useState(false)
   const [spread, setSpread] = useState(false)
   const [zoom, setZoom] = useState(100)
@@ -543,7 +550,7 @@ export function PdfView({
   }
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if (e.defaultPrevented) return
+      if (!active || e.defaultPrevented) return
       if (
         document.querySelector('dialog[open]') ||
         /INPUT|TEXTAREA|SELECT/.test((e.target as Element)?.tagName)
