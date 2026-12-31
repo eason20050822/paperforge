@@ -10,6 +10,7 @@ for (const name of [
   'd3-quadtree',
   'd3-timer',
   'idb',
+  'fflate',
   'tailwindcss',
   '@fontsource-variable/inter',
   'pdfjs-dist',

@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import {
   ArrowDownToLine,
-  ArrowRight,
   ArrowUpFromLine,
   BookOpenText,
   Check,
@@ -51,7 +50,9 @@ import { validConfig, disabledAssist, type AssistConfig } from './assist'
 import { Reader } from './Reader'
 import { Library, Matrix, type Shared } from './Collections'
 import { PrintReport, Publish } from './Publish'
-import { Icon, Logo, Mark, Modal, PdfIcon, type Patch } from './ui'
+import { bodyIndex } from './bodyIndex'
+import { GlobalSearch, IndexProgress } from './GlobalSearch'
+import { Icon, Logo, Modal, PdfIcon, type Patch } from './ui'
 import './style.css'
 import './v2.css'
 import notices from '../THIRD_PARTY_NOTICES.txt?raw'
@@ -71,101 +72,6 @@ function getStored<T>(key: string, initial: T): T {
     return initial
   }
 }
-function GlobalSearch({
-  shared,
-  index,
-  close,
-  jump,
-}: {
-  shared: Shared
-  index: SearchIndex
-  close: () => void
-  jump: (hit: Hit) => void
-}) {
-  const [q, setQ] = useState('')
-  const [pos, setPos] = useState(0)
-  const [limit, setLimit] = useState(40)
-  const lookup = useMemo(() => new Map(shared.papers.map((p) => [p.id, p])), [shared.papers])
-  const results = useMemo(
-    () =>
-      q.trim()
-        ? index.search(q)
-        : shared.papers.slice(0, 8).map((p) => ({
-            id: p.id,
-            field: 'title',
-            word: '',
-            snippet: p.authors,
-            label: p.year,
-          })),
-    [q, lookup, index],
-  )
-  useEffect(() => {
-    document.getElementById('hit' + pos)?.scrollIntoView({ block: 'nearest' })
-  }, [pos])
-  return (
-    <Modal className="search-modal" title="搜索文献与笔记" close={close}>
-      <label className="search-input">
-        <Search size={20} />
-        <input
-          data-focus
-          placeholder="标题、作者、标签、笔记或摘录"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value)
-            setPos(0)
-            setLimit(40)
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return
-            if (e.key === 'Enter' && results[pos]) jump(results[pos])
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault()
-              const i = Math.min(
-                results.length - 1,
-                Math.max(0, pos + (e.key === 'ArrowDown' ? 1 : -1)),
-              )
-              if (i >= limit) setLimit(limit + 40)
-              setPos(Math.max(i, 0))
-            }
-          }}
-        />
-        <kbd>Esc</kbd>
-      </label>
-      <p className="subtle mb-2">{q.trim() ? results.length + ' 篇匹配文献' : '文献库'}</p>
-      <div className="search-result">
-        {results.slice(0, limit).map((hit, i) => {
-          const p = lookup.get(hit.id)!
-          return (
-            <button
-              id={'hit' + i}
-              key={p.id}
-              className={pos === i ? 'pointed' : ''}
-              onClick={() => jump(hit)}
-            >
-              {p.pages ? <PdfIcon /> : <FileText className="record-icon" size={21} />}
-              <span>
-                <b>
-                  <Mark text={p.title} q={q} />
-                </b>
-                <small>
-                  {hit.label}　<Mark text={hit.snippet} q={q} />
-                </small>
-              </span>
-              <ArrowRight size={15} />
-            </button>
-          )
-        })}
-        {results.length > limit && (
-          <button className="link" onClick={() => setLimit(limit + 40)}>
-            显示更多匹配文献
-          </button>
-        )}
-        {!results.length && <div className="empty">没有匹配的文献。试试更短的关键词。</div>}
-      </div>
-    </Modal>
-  )
-}
-
 function App() {
   const [assist, setAssist] = useState<AssistConfig>(() => {
     const value = { ...disabledAssist, ...getStored('paperforge.assist', {}), token: '' }
@@ -234,6 +140,9 @@ function App() {
         ? 'reader'
         : 'library'
   const selected = prefs.selection.map((id) => lookup.get(id)).filter((p): p is Paper => !!p)
+  useEffect(() => {
+    if (ready) bodyIndex.sync(papers, current?.id)
+  }, [ready, papers, current?.id])
   const dark = prefs.theme === 'dark'
   const totalSize = papers.reduce((s, p) => s + p.size, 0)
   function setPrefs(changes: Partial<Preferences>) {
@@ -256,6 +165,7 @@ function App() {
       setTrouble('本地库打开失败。请确认浏览器允许 IndexedDB 存储。' + e.message),
     )
     const routeChange = () => {
+      setHit(null)
       setPathParts(path())
       setFocus(false)
       setNav(false)
@@ -355,7 +265,14 @@ function App() {
     setBusy('正在关联 PDF…')
     try {
       const { pages, firstPage, size } = await readPaper(file)
-      const next = { ...p, pages, firstPage, size, updated: Math.max(p.updated + 1, Date.now()) }
+      const next = {
+        ...p,
+        pages,
+        firstPage,
+        size,
+        pdfKey: crypto.randomUUID(),
+        updated: Math.max(p.updated + 1, Date.now()),
+      }
       await savePaper(next, file)
       index.current.put(next)
       setPapers((old) => old.map((x) => (x.id === p.id ? next : x)))
@@ -561,6 +478,7 @@ function App() {
               </button>
             ))}
           </div>
+          <IndexProgress compact />
           <button className="storage-btn" onClick={() => setModal('settings')}>
             <Database size={18} />
             <span>
@@ -582,7 +500,7 @@ function App() {
             <span className="mobile-name">{pageTitle}</span>
             <button className="global" aria-label="全局搜索" onClick={() => setModal('search')}>
               <Search size={17} />
-              <span>搜索文献、笔记或摘录</span>
+              <span>搜索文献、笔记或 PDF 正文</span>
               <kbd>Ctrl K</kbd>
             </button>
             <div className="top-actions">
@@ -703,6 +621,13 @@ function App() {
                   导入备份
                 </button>
               </div>
+              <hr />
+              <h3>
+                <Search size={17} />
+                正文检索
+              </h3>
+              <IndexProgress settings />
+              <p>仅在本机索引 PDF 文本层。扫描图像需先做 OCR。重建不会更改笔记和原件。</p>
               <hr />
               <AssistSettings
                 config={assist}

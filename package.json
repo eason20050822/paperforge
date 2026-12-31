@@ -1,6 +1,6 @@
 {
   "name": "paperforge",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
-    "build:offline": "vite build --mode standalone",
+    "build:offline": "vite build --mode standalone && node scripts/pack.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "e2e": "playwright test",
     "check": "npm run typecheck && npm test && npm run build && npm run build:offline && npm run e2e"
@@ -19,6 +19,7 @@
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.2",
     "d3-force": "^3.0.1",
+    "fflate": "^0.8.2",
     "idb": "^8.0.3",
     "lucide-react": "^0.562.0",
     "pdfjs-dist": "^5.4.624",

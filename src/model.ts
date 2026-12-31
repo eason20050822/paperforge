@@ -1,3 +1,4 @@
+import { splitTerms, type Phrase } from './fulltext'
 export const statuses = ['未读', '精读中', '已吃透'] as const
 export const fields = {
   question: '研究问题',
@@ -24,6 +25,7 @@ export type Relation = (typeof relations)[number]
 export type PaperEdge = { target: string; kind: Relation }
 export type Draft = { values: Notes; originals: Partial<Notes>; model: string; pages: number }
 export interface Paper extends Notes {
+  pdfKey?: string
   abstract?: string
   doi?: string
   arxiv?: string
@@ -141,8 +143,16 @@ export function withStatus(status: Status): Partial<Paper> {
   return { status, finished: status === '已吃透' ? Date.now() : undefined }
 }
 
-export type Hit = { id: string; field: string; label: string; snippet: string; word: string }
-export const terms = (q: string) => q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+export type Hit = {
+  id: string
+  field: string
+  label: string
+  snippet: string
+  word: string
+  page?: number
+  matches?: Phrase[]
+}
+export const terms = splitTerms
 export function highlightParts(s: string, q: string) {
   const words = terms(q).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   return words.length ? s.split(new RegExp('(' + words.join('|') + ')', 'ig')) : [s]
@@ -178,13 +188,29 @@ export class SearchIndex {
   delete(id: string) {
     this.records.delete(id)
   }
-  search(query: string): Hit[] {
+  search(query: string, excerptsOnly = false): Hit[] {
     const words = terms(query)
     if (!words.length) return []
     const result: Hit[] = []
     for (const [id, doc] of this.records) {
       if (!words.every((w) => doc.full.includes(w))) continue
-      const phrase = query.trim().toLowerCase()
+      const phrase = words.join(' ')
+      if (excerptsOnly) {
+        for (const item of doc.items) {
+          if (!item.key.startsWith('excerpt-') || !words.every((w) => item.lower.includes(w)))
+            continue
+          const word = item.lower.includes(phrase) ? phrase : words[0]
+          const start = Math.max(0, item.lower.indexOf(word) - 32)
+          result.push({
+            id,
+            field: item.key,
+            word,
+            label: '原文摘录',
+            snippet: (start ? '…' : '') + item.text.slice(start, start + 116),
+          })
+        }
+        continue
+      }
       let item = doc.items[0],
         best = 0
       for (const field of doc.items) {

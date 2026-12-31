@@ -39,7 +39,7 @@ import type { AssistConfig } from './assist'
 import { ImportDialog, RecordView } from './ImportDialog'
 import { getPDF } from './storage'
 import { Icon, Modal, Stars, StatusControl, Mark, type Patch, type Notify } from './ui'
-import { PdfView } from './PdfView'
+import { PdfView, type Nav } from './PdfView'
 const symbols = {
   question: CircleHelp,
   method: Shapes,
@@ -291,12 +291,18 @@ export function Reader({
   const [filter, filterBy] = useState('')
   const [tab, setTab] = useState<'notes' | 'clips'>('notes')
   const [mobile, setMobile] = useState(false)
-  const [nav, setNav] = useState<{ n: number; at: number; excerpt?: string } | null>(null)
+  const [nav, setNav] = useState<Nav | null>(null)
   const [modal, setModal] = useState<'edit' | 'front' | 'bib' | null>(null)
   const [menu, setMenu] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!hit) return
+    if (hit.field === 'body' && hit.page && hit.matches) {
+      setNav({ n: hit.page, at: Date.now(), matches: hit.matches })
+      setMobile(false)
+      return
+    }
+    setNav((previous) => (previous?.matches ? null : previous))
     setMobile(!!p.pages || !['abstract', 'doi', 'arxiv'].includes(hit.field))
     filterBy('')
     const clip = hit.field.startsWith('excerpt-')
@@ -317,7 +323,7 @@ export function Reader({
     setMenu(false)
     scroll.current?.scrollTo(0, 0)
   }
-  const word = hit?.word || ''
+  const word = hit?.field === 'body' ? '' : hit?.word || ''
   return (
     <div className={'reader ' + (mobile && !focus ? 'mobile-notes' : 'mobile-pdf')}>
       <div className="mobile-tabs">

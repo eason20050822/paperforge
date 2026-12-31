@@ -4,7 +4,8 @@ import assets from 'virtual:paperforge-assets'
 import { emptyNotes, makeBib, type Paper } from './model'
 
 // A single inline classic worker also runs under file:// in Chromium.
-const pdfWorker = PDFWorker.create({ port: new InlinePDFWorker() })
+export const makePDFWorker = () => PDFWorker.create({ port: new InlinePDFWorker() })
+const pdfWorker = makePDFWorker()
 
 export function decode(s: string) {
   const bytes = atob(s)
@@ -19,10 +20,10 @@ class LocalResources {
     return decode(assets[name])
   }
 }
-export function openPDF(data: ArrayBuffer) {
+export function openPDF(data: ArrayBuffer, worker = pdfWorker) {
   return getDocument({
     data,
-    worker: pdfWorker,
+    worker,
     BinaryDataFactory: LocalResources,
     useWorkerFetch: false,
     cMapPacked: true,

@@ -42,7 +42,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
       - name: Package offline copy
-        run: zip -j dist/PaperForge.zip standalone/PaperForge.html
+        run: cp standalone/PaperForge.zip dist/PaperForge.zip
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

@@ -1,5 +1,6 @@
 node_modules/
 dist/
+standalone/PaperForge.zip
 tmp/
 test-results/
 playwright-report/

@@ -307,7 +307,7 @@ export async function importBackup(file: File) {
     } finally {
       await t.destroy()
     }
-    entries.push({ p: { ...p, size: pdf.size }, pdf })
+    entries.push({ p: { ...p, size: pdf.size, pdfKey: crypto.randomUUID() }, pdf })
   }
   const preferences = data.preferences as Preferences
   if (

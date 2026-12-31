@@ -24,9 +24,10 @@ import { openPDF } from './pdf'
 import { getPDF } from './storage'
 import { download } from './export'
 import { Icon, type Notify } from './ui'
+import { fold, type Phrase } from './fulltext'
 
 type Doc = PDFDocumentProxy
-type Nav = { n: number; at: number; excerpt?: string }
+export type Nav = { n: number; at: number; excerpt?: string; matches?: Phrase[] }
 
 function useNear(ref: RefObject<HTMLElement | null>) {
   const [visible, setVisible] = useState(false)
@@ -93,17 +94,53 @@ function findQuote(layer: HTMLElement, quote: string) {
   return rectangles(range, layer)
 }
 
+function findBody(layer: HTMLElement, matches: Phrase[]) {
+  let raw = ''
+  const nodes: Array<{ node: Text; start: number }> = []
+  for (const el of layer.querySelectorAll('span,br')) {
+    if (el.tagName === 'BR') {
+      raw += '\n'
+      continue
+    }
+    if (el.firstChild?.nodeType !== Node.TEXT_NODE) continue
+    const node = el.firstChild as Text
+    nodes.push({ node, start: raw.length })
+    raw += node.data
+  }
+  const offsets: number[] = []
+  const text = fold(raw, offsets)
+  return matches.flatMap(({ offset, text: term }) => {
+    const i = text.startsWith(term, offset) ? offset : text.indexOf(term)
+    if (i < 0) return []
+    const j = i + term.length - 1
+    const a = nodes.findLast((n) => n.start <= offsets[i]),
+      b = nodes.findLast((n) => n.start <= offsets[j])
+    if (!a || !b) return []
+    const range = document.createRange()
+    range.setStart(a.node, offsets[i] - a.start)
+    range.setEnd(
+      b.node,
+      Math.min(
+        b.node.length,
+        offsets[j] - b.start + (raw.codePointAt(offsets[j])! > 65535 ? 2 : 1),
+      ),
+    )
+    return rectangles(range, layer)
+  })
+}
 function Page({
   doc,
   n,
   width,
   quotes,
+  matches,
   thumb = false,
 }: {
   doc: Doc
   n: number
   width: number
   quotes: Excerpt[]
+  matches?: Phrase[]
   thumb?: boolean
 }) {
   const elem = useRef<HTMLDivElement>(null)
@@ -191,6 +228,16 @@ function Page({
                 />
               )),
             )}
+          {painted > 0 &&
+            matches &&
+            layer.current &&
+            findBody(layer.current, matches).map(([x, y, w, h], i) => (
+              <div
+                key={'hit-' + i}
+                className="body-highlight"
+                style={{ left: x + '%', top: y + '%', width: w + '%', height: h + '%' }}
+              />
+            ))}
           {failed && <span className="page-error">此页无法渲染</span>}
         </>
       )}
@@ -303,6 +350,8 @@ export function PdfView({
   const [base, setBase] = useState(0)
   const [color, setColor] = useState(colors[0])
   const [palette, setPalette] = useState(false)
+  const [dismissed, dismiss] = useState<Nav | null>(null)
+  const search = nav?.matches && nav !== dismissed ? nav : null
   const [clip, setClip] = useState<{
     text: string
     n: number
@@ -346,7 +395,7 @@ export function PdfView({
     return () => ob.disconnect()
   }, [])
 
-  function jump(n: number, excerpt?: string) {
+  function jump(n: number, excerpt?: string, body = false) {
     const el = scroller.current!
     const target = Math.min(p.pages, Math.max(1, Math.round(n) || 1))
     const sheet = el.children[target - 1] as HTMLElement | undefined
@@ -360,13 +409,15 @@ export function PdfView({
     current.current = target
     keep.current = 0
     localStorage.setItem('page-' + p.id, String(target))
-    if (excerpt) {
+    if (excerpt || body) {
       let count = 0
       const locate = () => {
         if (!sheet.isConnected) return
-        const hit = Array.from(sheet.querySelectorAll<HTMLElement>('.quote-highlight')).find(
-          (x) => x.dataset.quote === excerpt,
-        )
+        const hit = body
+          ? sheet.querySelector<HTMLElement>('.body-highlight')
+          : Array.from(sheet.querySelectorAll<HTMLElement>('.quote-highlight')).find(
+              (x) => x.dataset.quote === excerpt,
+            )
         if (hit) {
           hit.scrollIntoView({ block: 'center', inline: 'nearest' })
           hit.animate([{ opacity: 1, outline: '2px solid #e08707' }, { opacity: 0.55 }], {
@@ -384,7 +435,7 @@ export function PdfView({
     if (sheet) el.scrollTop = sheet.offsetTop - 20 + keep.current * sheet.offsetHeight
   }, [width, doc])
   useEffect(() => {
-    if (doc && base) jump(nav?.n || first.current, nav?.excerpt)
+    if (doc && base) jump(nav?.n || first.current, nav?.excerpt, !!nav?.matches)
   }, [doc, nav, !!base])
   function onScroll() {
     const el = scroller.current!
@@ -629,9 +680,18 @@ export function PdfView({
               n={i + 1}
               width={width}
               quotes={p.excerpts.filter((e) => e.page === i + 1)}
+              matches={search?.n === i + 1 ? search.matches : undefined}
             />
           ))}
       </div>
+      {search && (
+        <div className="match-location">
+          <button onClick={() => jump(search.n, undefined, true)}>正文命中 · p.{search.n}</button>
+          <Icon label="关闭正文高亮" onClick={() => dismiss(search)}>
+            <X />
+          </Icon>
+        </div>
+      )}
       {clip && (
         <div
           className="clip"
