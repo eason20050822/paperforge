@@ -47,7 +47,9 @@ function deliver(offline: boolean): Plugin {
       const paths = [
         './',
         './index.html',
-        ...readdirSync('dist/assets').map((f) => './assets/' + f),
+        ...readdirSync('dist/assets')
+          .sort()
+          .map((f) => './assets/' + f),
       ]
       const version = createHash('sha256')
         .update(readFileSync('dist/index.html'))

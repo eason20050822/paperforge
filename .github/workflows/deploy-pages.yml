@@ -30,6 +30,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:offline
+      - name: Package offline copy and deployment manifest
+        run: npm run package:pages
       - name: Install Chromium and Chinese fonts
         run: |
           npx playwright install --with-deps chromium
@@ -37,6 +39,8 @@ jobs:
       - run: npm run e2e
       - name: Verify offline upgrades from the published v1 and v2 builds
         run: npm run test:migration
+      - name: Exercise both cached Pages and the downloaded ZIP offline
+        run: npm run verify:pages -- --local
       - name: Save failed browser traces
         uses: actions/upload-artifact@v4
         if: failure()
@@ -45,8 +49,6 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
           retention-days: 5
-      - name: Package offline copy
-        run: cp standalone/PaperForge.zip dist/PaperForge.zip
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

@@ -7,6 +7,8 @@
   "scripts": {
     "bench:index": "node --expose-gc scripts/benchmark-index.mjs",
     "verify:tex": "node scripts/verify-tex.mjs",
+    "verify:pages": "node scripts/verify-pages.mjs",
+    "package:pages": "node scripts/package-pages.mjs",
     "test:migration": "node scripts/migration.mjs",
     "screenshot": "node scripts/capture.mjs",
     "licenses": "node scripts/licenses.mjs",
@@ -17,7 +19,7 @@
     "build:offline": "vite build --mode standalone && node scripts/pack.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "e2e": "playwright test",
-    "check": "npm run typecheck && npm test && npm run build && npm run build:offline && npm run e2e"
+    "check": "npm run typecheck && npm test && npm run build && npm run build:offline && npm run package:pages && npm run e2e && npm run verify:pages -- --local"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.2",

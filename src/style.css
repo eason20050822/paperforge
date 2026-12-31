@@ -1,8 +1,11 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
 @import './reader.css';
 @import './collections.css';
 @import './mobile.css';
 @import './print.css';
+/* Exclude generated HTML, screenshots and stress fixtures from utility discovery. */
+@source './*.tsx';
+@source './*.ts';
 @font-face {
   font-family: Inter;
   src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');

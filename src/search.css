@@ -369,6 +369,12 @@
   color: var(--accent);
   background: var(--tint);
 }
+.previous-query {
+  max-width: calc(100% - 68px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (max-width: 580px) {
   .sample-probes button:not(:first-of-type) {
     display: none;

@@ -97,12 +97,14 @@ export function GlobalSearch({
   close,
   jump,
   resume,
+  previous,
 }: {
   shared: Shared
   index: SearchIndex
   close: () => void
   jump: (hit: Hit, cursor?: SearchCursor) => void
   resume?: SearchCursor
+  previous?: SearchCursor
 }) {
   const [q, setQ] = useState(resume?.q ?? '')
   const [position, setPosition] = useState(0)
@@ -358,22 +360,50 @@ export function GlobalSearch({
           </button>
         </div>
       )}
-      {!query && probes.length > 0 && !open && scope !== 'excerpts' && (
+      {!query && previous && !open && scope === 'all' ? (
         <div className="sample-probes">
-          <span>示例原句</span>
-          {probes.slice(0, 3).map((v) => (
-            <button
-              key={v}
-              onClick={() => {
-                setQ('"' + v + '"')
-                setScope('body')
-                reset()
-              }}
-            >
-              {v}
-            </button>
-          ))}
+          <span>上次检索</span>
+          <button
+            className="previous-query"
+            title={previous.q}
+            aria-label="继续上次检索"
+            onClick={(e) => {
+              setQ(previous.q)
+              setScope(previous.scope)
+              filter(previous.filters)
+              toggle(previous.open)
+              setLimit(previous.limit)
+              pin(previous.anchor)
+              e.currentTarget
+                .closest('dialog')
+                ?.querySelector<HTMLInputElement>('.search-input input')
+                ?.focus()
+            }}
+          >
+            {previous.q}
+          </button>
         </div>
+      ) : (
+        !query &&
+        probes.length > 0 &&
+        !open &&
+        scope !== 'excerpts' && (
+          <div className="sample-probes">
+            <span>示例原句</span>
+            {probes.slice(0, 3).map((v) => (
+              <button
+                key={v}
+                onClick={() => {
+                  setQ('"' + v + '"')
+                  setScope('body')
+                  reset()
+                }}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+        )
       )}
       <div className={'query-results ' + (showBody && showMeta ? 'two-streams' : '')}>
         {showMeta && (

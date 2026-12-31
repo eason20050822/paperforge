@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { version } from '../package.json'
 import { flushSync } from 'react-dom'
 import {
   ArrowDownToLine,
@@ -704,6 +705,7 @@ function App() {
         {(modal === 'search' || modal === 'results') && (
           <GlobalSearch
             resume={modal === 'results' ? hit?.cursor : undefined}
+            previous={hit?.cursor}
             shared={shared}
             index={index.current}
             close={close}
@@ -774,6 +776,7 @@ function App() {
               <h3>
                 <CloudOff size={17} />
                 离线阅读
+                <small className="ml-auto subtle">PaperForge Pro v{version}</small>
               </h3>
               <p>
                 离线阅读、图谱和导出无需接入模型。示例研究使用虚构题录和模拟数据，不能作为正式参考文献。
