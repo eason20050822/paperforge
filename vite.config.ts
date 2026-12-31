@@ -23,7 +23,8 @@ function resources(): Plugin {
         'node_modules/pdfjs-dist/standard_fonts',
         'node_modules/pdfjs-dist/wasm',
       ]) {
-        for (const file of readdirSync(folder)) {
+        // NTFS and Linux enumerate mixed-case CMap names in different orders.
+        for (const file of readdirSync(folder).sort()) {
           if (/\.(pdf|pfb|ttf|bcmap|wasm)$/.test(file) && !file.startsWith('quickjs'))
             files[file] = readFileSync(join(folder, file)).toString('base64')
         }
