@@ -5,7 +5,7 @@ export const styles = { gb: 'GB/T 7714-2015', ieee: 'IEEE', acl: 'ACL', apa: 'AP
 export type Style = keyof typeof styles
 export const numeric = (s: Style) => s === 'gb' || s === 'ieee'
 export const validKey = (s: string) => /^[\p{L}\p{N}_.:+/-]+$/u.test(s) && s.length <= 180
-type Author = { family: string; given: string; literal: boolean }
+type Author = { family: string; given: string; literal: boolean; suffix?: string }
 const cjk = (s: string) => /\p{Script=Han}/u.test(s)
 const person = (value: string): Author => {
   const full = normalize(value)
@@ -18,7 +18,8 @@ const person = (value: string): Author => {
   )
     return { family: full.replace(/[{}]/g, ''), given: '', literal: true }
   const [surname, ...rest] = full.split(/\s*,\s*/)
-  if (rest.length) return { family: surname, given: rest.join(' '), literal: false }
+  if (rest.length)
+    return { family: surname, given: rest.pop()!, suffix: rest.join(', '), literal: false }
   const parts = full.split(/\s+/)
   const family = parts.splice(-1)
   while (
@@ -49,7 +50,7 @@ const initials = (a: Author, gb = false) =>
     )
     .filter(Boolean)
     .join(' ')
-const fullName = (a: Author) => [a.given, a.family].filter(Boolean).join(' ')
+const fullName = (a: Author) => [a.given, a.family, a.suffix].filter(Boolean).join(' ')
 const list = (names: string[], conjunction: string, oxford = true) => {
   if (names.length < 2) return names.join('')
   const last = names.at(-1)
@@ -83,13 +84,15 @@ export function reference(p: Paper) {
     parseBibliography(makeBib(p)).records[0]?.key ||
     'paper' + p.id
   const type = override || record?.entryType || 'misc'
-  const title = normalize(p.title || fields.title || '')
-  const authorNames = p.authors || record?.authors || ''
-  const raw =
-    fields.author && normalize(authorNames) === normalize(record?.authors || '')
-      ? fields.author
-      : ''
-  const authors = (raw ? raw.split(/\s+and\s+/i) : authorNames.split(/\s+and\s+|[,，;；、]/i))
+  const title = normalize(
+    record && p.title === record.legacy.title ? record.title : p.title || fields.title || '',
+  )
+  const authorNames = normalize(p.authors || record?.authors || '')
+  const parts =
+    record && (authorNames === record.authors || authorNames === record.legacy.authors)
+      ? record.contributors
+      : authorNames.split(/\s+and\s+|[,，;；、]/i)
+  const authors = parts
     .map((v) => v.trim())
     .filter(Boolean)
     .map(person)
@@ -104,7 +107,9 @@ export function reference(p: Paper) {
     /\s*(?:-+|[–—])\s*/g,
     '–',
   )
-  const venue = normalize(p.venue || record?.venue || '')
+  const venue = normalize(
+    record && p.venue === record.legacy.venue ? record.venue : p.venue || record?.venue || '',
+  )
   const publisher =
     fields.publisher || fields.school || fields.institution || fields.organization || ''
   const address = fields.address || fields.location || ''
@@ -117,7 +122,7 @@ export function reference(p: Paper) {
         /^(?:arxiv|preprint)/i.test(venue)),
     !!url,
   )
-  const authorsSort = authors.map((n) => n.family + ' ' + n.given).join(', ')
+  const authorsSort = authors.map((n) => join([n.family, n.given, n.suffix || ''], ' ')).join(', ')
   const authorYear =
     authors.length === 1
       ? authors[0].family
@@ -168,18 +173,22 @@ export function authorLine(r: Reference, style: Style) {
     case 'gb': {
       const names = authors
         .slice(0, 3)
-        .map((a) => (a.literal ? a.family : join([a.family.toUpperCase(), initials(a, true)], ' ')))
+        .map((a) =>
+          a.literal
+            ? a.family
+            : join([a.family.toUpperCase(), initials(a, true), a.suffix || ''], ' '),
+        )
       if (authors.length > 3) names.push(cjk(names[0]) ? '等' : 'et al.')
       return names.join(', ')
     }
     case 'ieee': {
-      const names = authors.map((a) => join([initials(a), a.family], ' '))
+      const names = authors.map((a) => join([initials(a), a.family, a.suffix || ''], ' '))
       return names.length > 6 ? names[0] + ' et al.' : list(names, 'and')
     }
     case 'acl':
       return list(authors.map(fullName), 'and')
     case 'apa': {
-      const names = authors.map((a) => join([a.family, initials(a)]))
+      const names = authors.map((a) => join([a.family, initials(a), a.suffix || '']))
       if (names.length > 20) return names.slice(0, 19).join(', ') + ', … ' + names.at(-1)
       return names.length === 2 ? names.join(', & ') : list(names, '&')
     }
@@ -294,7 +303,7 @@ export function formatReference(r: Reference, style: Style, suffix = ''): Span[]
     } else tail(end(isOnline ? resource : place || venue))
     if (doiUrl) tail(doiUrl)
   } else {
-    if (author) add(author + ' ')
+    if (author) add(end(author) + ' ')
     add('(' + pubDate + '). ')
     add(end(title), book || kind === 'thesis' || isOnline)
     if (article) {
@@ -338,8 +347,10 @@ export function sortReferences(refs: Reference[], style: Style) {
       compare.compare(a.key, b.key),
   )
 }
-export function bibAuthors(r: Reference) {
+export function bibAuthors(r: Reference, escape: (s: string) => string = (s) => s) {
   return r.authors
-    .map((a) => (a.literal ? '{' + a.family + '}' : join([a.family, a.given])))
+    .map((a) =>
+      a.literal ? '{' + escape(a.family) + '}' : escape(join([a.family, a.suffix || '', a.given])),
+    )
     .join(' and ')
 }

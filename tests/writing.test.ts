@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
 import { emptyNotes, validPublication, type Paper } from '../src/model'
-import { parseBibliography } from '../src/bib'
+import { citationBib, parseBibliography } from '../src/bib'
 import {
   catalog,
   reference,
@@ -75,6 +75,70 @@ function section(text: string, style: Style = 'gb'): Writing {
 }
 
 describe('离线参考文献格式化', () => {
+  it('机构内的 and、逗号和嵌套花括号不拆作者，导出后仍能还原', () => {
+    const p = card(String.raw`@string{team = "{Centre for {Language} and Vision, East}"}
+      @techreport{team25, title={Models}, author=team # " and Li, Qian", institution={Lab}, year=2025}`)
+    expect(p.authors).toBe('Centre for Language and Vision, East, Qian Li')
+    const r = reference(p)
+    expect(r.authors).toHaveLength(2)
+    expect(authorLine(r, 'gb')).toBe('Centre for Language and Vision, East, LI Q')
+    expect(authorLine(r, 'ieee')).toBe('Centre for Language and Vision, East and Q. Li')
+    const w = section('[@team25]')
+    const bib = bibliography(analyze(w, catalog([p])))
+    expect(bib).toContain('author = {{Centre for Language and Vision, East} and Li, Qian}')
+    expect(reference(card(bib)).authors).toEqual(r.authors)
+    const publisher = card('@techreport{a,title={Title},author={{Example Office}},year=2024}')
+    expect(plain(formatReference(reference(publisher), 'apa'))).toContain('Example Office. (2024).')
+  })
+  it('附加符、受保护字母和复姓后缀生成可读 Unicode，不执行任意 TeX 指令', () => {
+    const p =
+      card(String.raw`@article{corpus, title={R{\'e}sum\'{e} of {BERT}},journal={Z{\"u}rich},
+      author={M{\"u}ller, Anna and Garc{\'\i}a, Carlo and Dvo{\v r}{\'a}k, Petr and de la Cruz, Jr., Jo{\~a}o}}`)
+    const r = reference(p)
+    expect(p.title).toBe('Résumé of BERT')
+    expect(p.venue).toBe('Zürich')
+    expect(p.authors).toBe('Anna Müller, Carlo García, Petr Dvořák, João de la Cruz Jr.')
+    expect(authorLine(r, 'gb')).toBe('MÜLLER A, GARCÍA C, DVOŘÁK P, et al.')
+    expect(authorLine(r, 'ieee')).toBe('A. Müller, C. García, P. Dvořák, and J. de la Cruz Jr.')
+    expect(authorLine(r, 'apa')).toContain('de la Cruz, J., Jr.')
+    const w = section('[@corpus]')
+    expect(bibliography(analyze(w, catalog([p])))).toContain('and de la Cruz, Jr., João')
+    const q = card(
+      String.raw`@book{q, title={\input{ignore} and \url{a}},author={S{\o}ren M{\aa}l and Zo\"{e} Fa\c{c}on and {\L}ukasz Wi\'sniewski}}`,
+    )
+    expect(q.authors).toBe('Søren Mål, Zoë Façon, Łukasz Wiśniewski')
+    expect(relatedLatex(section('[@q]'), analyze(section('[@q]'), catalog([q])))).not.toContain(
+      '\\input{',
+    )
+  })
+  it('从旧卡片的原始 BibTeX 恢复姓名和标题，保留用户后续手填的值', () => {
+    const p = card(
+      String.raw`@article{a,title={R{\'e}sultats}, author={{Centre for Language and Vision} and M{\"u}ller, Anna},journal={Z{\"u}rich}}`,
+    )
+    const old = {
+      ...p,
+      authors: String.raw`Centre for Language, Vision, Anna M\"uller`,
+      title: String.raw`R\'esultats`,
+      venue: String.raw`Z\"urich`,
+    }
+    expect(reference(old)).toMatchObject({
+      title: 'Résultats',
+      venue: 'Zürich',
+      authors: reference(p).authors,
+    })
+    expect(old.authors).toContain('Language, Vision')
+    const fixed = reference({ ...old, title: '本地修订', authors: '李冰, 刘洋', venue: '示例刊' })
+    expect(fixed.title).toBe('本地修订')
+    expect(fixed.venue).toBe('示例刊')
+    expect(authorLine(fixed, 'gb')).toBe('李冰, 刘洋')
+  })
+  it('在线题录合成的机构名可安全往返，标点与姓名一致', () => {
+    const entry = parseBibliography('@article{a,title={Test},year=2025}').records[0]
+    const bib = citationBib(entry, ['Arts & Language and Vision', 'Ada Xu'], 'article')
+    const r = reference(card(bib))
+    expect(r.authors.map((a) => a.family)).toEqual(['Arts & Language and Vision', 'Xu'])
+    expect(bib).toContain('author = {{Arts \\& Language and Vision} and Ada Xu}')
+  })
   it('手工补录出版项目与类型会更新预览和 BibTeX，保留原始数据', () => {
     const p = card('@misc{manual,title={论文},year=2024,author={白雪}}')
     const source = p.bibtex

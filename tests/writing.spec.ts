@@ -4,6 +4,43 @@ import { unzipSync, strFromU8 } from 'fflate'
 const body = (p: Page, n = 1) => p.getByLabel('小节正文 ' + n, { exact: true })
 const heading = (p: Page, n = 1) => p.getByLabel('小节标题 ' + n, { exact: true })
 const style = (p: Page) => p.getByLabel('引用格式', { exact: true })
+test('单文件识别机构和重音字母，重开后预览与导出工程保留作者边界', async ({ page: p }) => {
+  await enter(p, true)
+  await button(p, '导入题录').click()
+  await p.getByLabel('BibTeX 文本')
+    .fill(String.raw`@techreport{lab25, author={{Centre for Language and Vision}}, title={A shared evaluation}, institution={Example Lab},year=2025}
+@article{m24, author={M{\"u}ller, Anna and Garc{\'i}a, Carlo and Dvo{\v r}{\'a}k, Petr}, title={R{\'e}sum{\'e} of the {BERT} model},journal={Research Notes},year=2024}`)
+  await expect(p.locator('.citation-results')).toContainText(
+    'Anna Müller, Carlo García, Petr Dvořák',
+  )
+  await button(p, '导入 2 篇').click()
+  await expect(p.locator('.library-table')).toContainText('Résumé of the BERT model')
+  await button(p, '相关工作').click()
+  await body(p).fill('评测方法 [@lab25]，实验结果 \\cite{m24}。')
+  await expect(p.locator('.desk-refs li').first()).toContainText(
+    'Centre for Language and Vision. A shared evaluation[R].',
+  )
+  await expect(p.locator('.desk-refs li').last()).toContainText('MÜLLER A, GARCÍA C, DVOŘÁK P.')
+  await style(p).selectOption('apa')
+  await expect(p.locator('.saved')).toContainText('已保存')
+  await p.reload()
+  await expect(p.locator('.preview-sheet .warning-cite')).toHaveText([
+    '(Centre for Language and Vision, 2025)',
+    '(Müller et al., 2024)',
+  ])
+  await button(p, '标记已核对').click()
+  await expect(p.locator('.preview-sheet .valid-cite')).toHaveText(
+    '(Centre for Language and Vision, 2025)',
+  )
+  await expect(p.locator('.preview-sheet .warning-cite')).toHaveText('(Müller et al., 2024)')
+  const dl = p.waitForEvent('download')
+  await button(p, 'LaTeX + BibTeX').click()
+  const zip = unzipSync(await readFile(await (await dl).path()))
+  const bib = strFromU8(zip['references.bib'])
+  expect(bib).toContain('author = {{Centre for Language and Vision}}')
+  expect(bib).toContain('author = {Müller, Anna and García, Carlo and Dvořák, Petr}')
+  expect(strFromU8(zip['related_work.tex'])).toContain('Centre for Language and Vision. (2025).')
+})
 async function open(p: Page, offline = false) {
   await enter(p, offline)
   await button(p, '相关工作').click()

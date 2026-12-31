@@ -17,7 +17,8 @@ const data = String.raw`@article{王_2024,
 @inproceedings{test-c:2025, title={{RAG} and Evidence: A 95\% Example},
   author={van der Meer, Anna and Smith, Jean-Paul}, booktitle={Proceedings of the Example Conference},
   year={2025},pages={101--111},publisher={Example Press},address={Example City}}
-@book{bk.1,author={Lee, Min},title={Illustrative studies},publisher={Example Press},address={Berlin},year={2026}}`
+@book{bk.1,author={Lee, Min},title={Illustrative studies},publisher={Example Press},address={Berlin},year={2026}}
+@techreport{lab25,author={{Centre for Language and Vision} and M{\"u}ller, Anna and Garc{\'i}a, Carlo},title={R{\'e}sum{\'e} of the evaluation},institution={Example Lab},year=2025}`
 const browser = await chromium.launch()
 const issues = []
 try {
@@ -37,7 +38,7 @@ try {
   await p.goto(pathToFileURL(resolve('standalone/PaperForge.html')).href)
   await btn('导入题录').click()
   await p.getByLabel('BibTeX 文本').fill(data)
-  await btn('导入 3 篇').click()
+  await btn('导入 4 篇').click()
   await p.locator('.library-table').waitFor()
   await btn('相关工作').click()
   await p.getByLabel('小节标题 1').fill('证据组织与跨语言检索')
@@ -46,7 +47,9 @@ try {
 κ = 0.81，α ≤ 5%，两个标签的差值为 Δ。特殊字符 A_B、R&D、{N}、#、$、^、~ 和 C:\Paper。`)
   await p.getByRole('button', { name: '添加小节', exact: true }).click()
   await p.getByLabel('小节标题 2').fill('评测指标')
-  await p.getByLabel('小节正文 2').fill('保留图表对应的页码 [@demotrusted, p. 3]。')
+  await p
+    .getByLabel('小节正文 2')
+    .fill('保留图表对应的页码 [@demotrusted, p. 3]。对照多语言评测 [@lab25]。')
   for (const style of ['gb', 'ieee', 'acl', 'apa']) {
     await p.getByLabel('引用格式').selectOption(style)
     const task = p.waitForEvent('download')
@@ -57,6 +60,11 @@ try {
     for (const name of ['related_work.tex', 'references.bib'])
       await writeFile(resolve(cwd, name), files[name])
     assert.ok(strFromU8(files['references.bib']).includes('@article{王_2024,'))
+    assert.ok(
+      strFromU8(files['references.bib']).includes(
+        '{Centre for Language and Vision} and Müller, Anna and García, Carlo',
+      ),
+    )
     const args = ['--untrusted', '--keep-logs', 'related_work.tex']
     if (!process.env.TECTONIC_FETCH_PACKAGES) args.unshift('--only-cached')
     try {

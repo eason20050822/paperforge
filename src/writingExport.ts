@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from 'fflate'
 import { mdCell, texCell } from './export'
-import { numeric, styles, type Reference, type Span } from './references'
+import { bibAuthors, numeric, styles, type Reference, type Span } from './references'
 import { citationText, renderBody, type Writing, type Analysis, type Located } from './writing'
 
 const mathSymbols: Record<string, string> = {
@@ -252,16 +252,7 @@ function bibEntry(r: Reference) {
   const values = Object.entries(fields)
     .filter(([, v]) => v)
     .map(([k, v]) => '  ' + k + ' = {' + escapeText(v) + '}')
-  if (r.authors.length) {
-    const authors = r.authors
-      .map((a) =>
-        a.literal
-          ? '{' + escapeText(a.family) + '}'
-          : escapeText([a.family, a.given].filter(Boolean).join(', ')),
-      )
-      .join(' and ')
-    values.unshift('  author = {' + authors + '}')
-  }
+  if (r.authors.length) values.unshift('  author = {' + bibAuthors(r, escapeText) + '}')
   return '@' + type + '{' + r.key + ',\n' + values.join(',\n') + '\n}'
 }
 export function bibliography(a: Analysis) {
