@@ -106,6 +106,75 @@ describe('PDF page index', () => {
     expect(db.query('low', undefined, 5).count).toBe(1250)
     expect(db.query('  ').count).toBe(0)
   })
+  it('preserves English boundaries without breaking Chinese or hyphenated line wraps', () => {
+    const db = new BodyIndex()
+    db.put(block('artifacts', 1, 'Training still misses an average of 1,000. A paragraph follows.'))
+    const text = '当前 LLM 模型仍须处理长\n尾实体。This evalua-\n  tion reports micro F1 and RAG.'
+    db.put(block('paper', 2, text))
+    for (const query of [
+      '"RAG"',
+      '“LLM”',
+      'LLM',
+      'F1',
+      '"F1"',
+      '“evaluation”',
+      '"长尾实体"',
+      '"LLM模型"',
+      'F1 "长尾"',
+    ]) {
+      expect(
+        db.query(query).hits.map((h) => h.id),
+        query,
+      ).toEqual(['paper'])
+    }
+    expect(db.query('“AI”').count).toBe(0)
+    expect(db.query('rag').count).toBe(2)
+    expect(db.query('ai').count).toBe(1)
+    const h = db.query('"evaluation"').hits[0]
+    expect(matchWindow(text, h.matches[0])?.sentence).toBe(
+      'This evaluation reports micro F1 and RAG.',
+    )
+  })
+  it('distinguishes a quoted phrase from a compound, even at the edge of a bitset word', () => {
+    const db = new BodyIndex()
+    for (const n of [30, 31, 32, 63, 64, 95]) {
+      const raw =
+        'a'.repeat(n) + ' languageModel language modeling. Language\nmodel. Model building.'
+      db.put(block('x', n, raw))
+    }
+    const result = db.query('"language model"')
+    expect(result.count).toBe(6)
+    for (const hit of result.hits) {
+      expect(hit.snippet.slice(...hit.marks[0]).trim()).toBe('Language\nmodel')
+    }
+    expect(db.query('languageModel').count).toBe(6)
+    expect(db.query('"model build"').count).toBe(0)
+    expect(db.query('model build').count).toBe(6)
+  })
+  it('uses the same boundary rule on the results list and the next-match control', () => {
+    const db = new BodyIndex()
+    const raw = 'Training. 本地AI有效。Training. AI works. AIs. AI.'
+    db.put(block('r', 1, raw))
+    const hit = db.query('“AI”').hits[0]
+    const matches = occurrences(raw, hit.matches)
+    expect(hit.matches[0].offset).toBe(matches[0].offset)
+    expect(matches.map((m) => matchWindow(raw, m)?.sentence)).toEqual([
+      '本地AI有效。',
+      'AI works.',
+      'AI.',
+    ])
+    expect(occurrences(raw, db.query('ai').hits[0].matches)).toHaveLength(6)
+    expect(matchWindow('Training. AI follows.', hit.matches[0])?.sentence).toBe('AI follows.')
+  })
+  it('joins soft hyphens at PDF line wraps without merging separate words', () => {
+    for (const breakAt of ['-\n', '\u2010\n ', '\u00ad\n', '-\r\n', '\u00ad']) {
+      const db = new BodyIndex()
+      const raw = 'Data. Evalua' + breakAt + 'tion begins.'
+      db.put(block('y', 1, raw))
+      const h = db.query('"evaluation"').hits[0]
+      expect(matchWindow(raw, h.matches[0])?.sentence).toBe('Evaluation begins.')
+    }
+  })
   it('honours date bounds, status, finished flag, tag, and excerpt scope', () => {
     const p = {
       ...emptyNotes,

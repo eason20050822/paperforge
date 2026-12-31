@@ -2,7 +2,8 @@ import type { Hit, Paper } from './model'
 
 export type PageText = { id: string; page: number; stamp: string; text: string }
 export type PageSource = Pick<PageText, 'id' | 'stamp'> & { pages: number }
-export type Phrase = { offset: number; text: string }
+type Needle = { text: string; spaces?: number[]; startWord?: boolean; endWord?: boolean }
+export type Phrase = Needle & { offset: number }
 export type BodyHit = Hit & { page: number; matches: Phrase[]; marks: Array<[number, number]> }
 export type QueryResult = { hits: BodyHit[]; count: number }
 export type BodyMessage =
@@ -16,42 +17,54 @@ export function normalizePdfHan(s: string) {
   return s.replace(/[\u2f00-\u2fd5\u2ed3]/g, (c) => (c === '\u2ed3' ? '长' : c.normalize('NFKC')))
 }
 
-export const splitTerms = (s: string) =>
-  Array.from(
-    new Set(
-      (
-        normalizePdfHan(s)
-          .toLowerCase()
-          .match(/"[^"]+"|“[^”]+”|[^\s"“”]+/gu) || []
-      )
-        .map((t) => t.replace(/^["“]|["”]$/gu, '').trim())
-        .filter(Boolean),
-    ),
-  )
+function tokens(s: string) {
+  const terms = new Map<string, boolean>()
+  const raw = normalizePdfHan(s).toLowerCase()
+  for (const [item] of raw.matchAll(/"[^"]+"|“[^”]+”|[^\s"“”]+/gu)) {
+    const text = item.replace(/^["“]|["”]$/gu, '').trim()
+    if (text) terms.set(text, /^["“]/u.test(item) || !!terms.get(text))
+  }
+  return terms
+}
+export const splitTerms = (s: string) => Array.from(tokens(s).keys())
 
 // Index the same PDF.js text stream the reader draws, ignoring span/line boundaries.
 // Offsets refer to the compact form. Build UTF-16 source maps only for actual hits.
-export function fold(text: string, offsets?: number[]) {
+export function fold(text: string, offsets?: number[], spaces?: number[]) {
   let output = '',
-    i = 0
+    i = 0,
+    joined = false
   for (const c of text) {
     if (
-      c === '-' &&
-      text[i + 1] === '\n' &&
+      (c === '-' || c === '\u2010' || c === '\u00ad') &&
+      (text[i + 1] === '\n' || text[i + 1] === '\r') &&
       /[a-z]/i.test(text[i - 1] || '') &&
       /^[a-z]/i.test(text.slice(i + 2, i + 8).trimStart())
     ) {
+      joined = true
       i++
       continue
     }
-    // Avoid creating a normalization and regular-expression result per ASCII or
-    // unified Han character. Compatibility forms and ligatures take the slow path.
     const code = c.charCodeAt(0)
-    if (code < 128 || (code >= 0x3400 && code <= 0x9fff)) {
-      if (code !== 32 && (code < 9 || code > 13)) {
-        output += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : c
-        offsets?.push(i)
+    // Keep one bit per compact position for real word breaks. PDF layout,
+    // wrapping inside a hyphenated word, and spacing between Han glyphs must
+    // not change the offsets used by the PDF text layer.
+    if (
+      code === 32 ||
+      (code >= 9 && code <= 13) ||
+      (code > 127 && (code < 0x3400 || code > 0x9fff) && /\s/u.test(c))
+    ) {
+      if (spaces && !joined) {
+        const n = output.length
+        spaces[n >>> 5] = (spaces[n >>> 5] || 0) | (1 << (n & 31))
       }
+      i++
+      continue
+    }
+    joined = false
+    if (code < 128 || (code >= 0x3400 && code <= 0x9fff)) {
+      output += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : c
+      offsets?.push(i)
       i++
       continue
     }
@@ -98,7 +111,52 @@ export function matchesFilters(p: Paper, f: SearchFilters) {
   )
 }
 
-type Block = PageText & { compact: string }
+type Stream = { compact: string; spaces: Uint32Array }
+type Block = PageText & Stream
+function stream(text: string): Stream {
+  const bits: number[] = []
+  const compact = fold(text, undefined, bits)
+  return { compact, spaces: Uint32Array.from(bits) }
+}
+function needle(raw: string, startWord: boolean, endWord = startWord): Needle {
+  const spaces: number[] = []
+  const text = fold(raw, undefined, spaces)
+  return { text, spaces, startWord, endWord }
+}
+const gap = (bits: Uint32Array | number[] | undefined, n: number) =>
+  !!(bits && bits[n >>> 5] & (1 << (n & 31)))
+function letter(text: string, n: number) {
+  const code = text.charCodeAt(n)
+  if (code < 128) return (code >= 97 && code <= 122) || (code >= 48 && code <= 57)
+  return (
+    n >= 0 &&
+    n < text.length &&
+    /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{M}]/u.test(text[n])
+  )
+}
+function withinWord(source: Stream, i: number) {
+  return !gap(source.spaces, i) && letter(source.compact, i - 1) && letter(source.compact, i)
+}
+// "AI" is not a hit inside "training". Even in substring mode, "LLM"
+// must not match "still misses", nor should "F1" match "of 1,000".
+function fits(source: Stream, term: Needle, pos: number) {
+  if (term.startWord && withinWord(source, pos)) return false
+  if (term.endWord && withinWord(source, pos + term.text.length)) return false
+  for (let i = 1; i < term.text.length; i++) {
+    if (
+      gap(source.spaces, pos + i) !== gap(term.spaces, i) &&
+      letter(term.text, i - 1) &&
+      letter(term.text, i)
+    )
+      return false
+  }
+  return true
+}
+function find(source: Stream, term: Needle, from = 0) {
+  let pos = source.compact.indexOf(term.text, from)
+  while (pos >= 0 && !fits(source, term, pos)) pos = source.compact.indexOf(term.text, pos + 1)
+  return pos
+}
 function excerpt(b: Block, matches: Phrase[]): BodyHit {
   const offsets: number[] = []
   fold(b.text, offsets)
@@ -198,10 +256,10 @@ export class BodyIndex {
     const old = this.keys.get(key)
     if (old !== undefined) this.remove(old)
     const text = normalizePdfHan(page.text)
-    const compact = fold(text)
+    const { compact, spaces } = stream(text)
     if (!compact) return
     const n = this.next++
-    this.pages.set(n, { ...page, text, compact })
+    this.pages.set(n, { ...page, text, compact, spaces })
     this.keys.set(key, n)
     for (const g of grams(compact)) {
       // grams() is already unique on each page. Append-only numeric arrays
@@ -212,15 +270,17 @@ export class BodyIndex {
     }
   }
   query(q: string, ids?: string[], limit = 100): QueryResult {
-    const terms = splitTerms(q)
-      .map((t) => fold(t))
-      .filter(Boolean)
+    const parts = tokens(q)
+    const terms = Array.from(parts, ([raw, quoted]) => needle(raw, quoted)).filter((t) => t.text)
     if (!terms.length) return { hits: [], count: 0 }
-    const phrase = terms.join('')
+    const phrase =
+      terms.length === 1
+        ? terms[0]
+        : needle(Array.from(parts.keys()).join(' '), !!terms[0].startWord, !!terms.at(-1)?.endWord)
     const allowed = ids && new Set(ids)
     let candidates: number[] | undefined
     for (const term of terms)
-      for (const token of grams(term)) {
+      for (const token of grams(term.text)) {
         const group = this.lists.get(token)
         if (!group) return { hits: [], count: 0 }
         if (!candidates || group.length < candidates.length) candidates = group
@@ -231,14 +291,14 @@ export class BodyIndex {
     for (const num of candidates || this.pages.keys()) {
       const b = this.pages.get(num)!
       if (allowed && !allowed.has(b.id)) continue
-      const at = b.compact.indexOf(phrase)
+      const at = find(b, phrase)
       if (at >= 0) {
         count++
-        if (exact.length < limit) exact.push([b, [{ text: phrase, offset: at }]])
+        if (exact.length < limit) exact.push([b, [{ ...phrase, offset: at }]])
         continue
       }
       if (terms.length === 1) continue
-      const matches = terms.map((text) => ({ text, offset: b.compact.indexOf(text) }))
+      const matches = terms.map((term) => ({ ...term, offset: find(b, term) }))
       if (matches.some((m) => m.offset === -1)) continue
       count++
       if (partial.length < limit)
@@ -254,24 +314,28 @@ export class BodyIndex {
 // Expand a single result page in the reader, not every candidate page in the worker.
 // Keep the original compact offsets so a rect can span several PDF.js text runs.
 export function occurrences(raw: string, hits: Phrase[]) {
-  const text = fold(raw)
+  const source = stream(raw)
   const found: Phrase[] = []
-  for (const term of new Set(hits.map((h) => h.text))) {
-    if (!term) continue
-    let at = text.indexOf(term)
+  for (const term of hits) {
+    if (!term.text) continue
+    let at = find(source, term)
     while (at !== -1) {
-      found.push({ offset: at, text: term })
-      at = text.indexOf(term, at + term.length)
+      found.push({ ...term, offset: at })
+      at = find(source, term, at + term.text.length)
     }
   }
   found.sort((a, b) => a.offset - b.offset || b.text.length - a.text.length)
   return found.filter((m, i) => !i || m.offset !== found[i - 1].offset)
 }
 export function matchWindow(raw: string, hit: Phrase) {
+  if (!hit.text) return
   const offsets: number[] = []
-  const compact = fold(raw, offsets)
-  const offset = compact.startsWith(hit.text, hit.offset) ? hit.offset : compact.indexOf(hit.text)
-  if (!hit.text || offset < 0 || offset >= compact.length) return
+  const bits: number[] = []
+  const compact = fold(raw, offsets, bits)
+  const offset = compact.startsWith(hit.text, hit.offset)
+    ? hit.offset
+    : find({ compact, spaces: Uint32Array.from(bits) }, hit)
+  if (offset < 0 || offset >= compact.length) return
   const begin = offsets[offset]
   const tail = offsets[offset + hit.text.length - 1]
   const end = tail + (raw.codePointAt(tail)! > 0xffff ? 2 : 1)
@@ -311,7 +375,8 @@ export function matchWindow(raw: string, hit: Phrase) {
   while (until > end && /\s/.test(raw[until - 1])) until--
   const sentence = raw
     .slice(start, until)
-    .replace(/([A-Za-z])-\n\s*(?=[a-z])/g, '$1')
+    .replace(/([A-Za-z])[-\u2010\u00ad]\r?\n\s*(?=[A-Za-z])/g, '$1')
+    .replace(/\u00ad/g, '')
     .replace(/(\p{Script=Han})\s+(?=\p{Script=Han})/gu, '$1')
     .replace(/\s+/gu, ' ')
     .trim()

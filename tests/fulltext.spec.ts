@@ -1,6 +1,33 @@
 import { test, expect, enter, button, pdf, findText, exportJSON, restoreJSON } from './workbench'
 import { readFile } from 'node:fs/promises'
 
+test('精确检索区分缩写和相邻单词，跨字体命中后仍可摘录原句', async ({ page }) => {
+  await enter(page, true)
+  const source = await page.context().newPage()
+  await source.setContent(
+    '<title>Term boundaries</title><p>Training still misses one label of 1,000.</p><p>We test a local LL<b>M</b> on this corpus.</p><p>Training still misses a second label.</p>',
+  )
+  const buffer = await source.pdf({ format: 'A4' })
+  await source.close()
+  await page
+    .getByLabel('选择 PDF 文件')
+    .setInputFiles({ name: 'seams.pdf', mimeType: 'application/pdf', buffer })
+  await expect(page.locator('.paper-title')).toHaveText('Term boundaries')
+  await findText(page, '"AI"')
+  await button(page, '仅搜正文').click()
+  await expect(page.locator('.body-results')).toContainText('没有匹配的正文')
+  await page.locator('.search-input input').fill('“LLM”')
+  const hits = page.locator('.body-results button')
+  await expect(hits).toHaveCount(1)
+  await expect(hits.locator('mark')).toHaveText('LLM')
+  await hits.click()
+  await expect(pdf(page).locator('.body-highlight').first()).toBeInViewport()
+  await button(page, '摘录本句').click()
+  await expect(page.locator('.quotes article').first()).toContainText(
+    'We test a local LLM on this corpus.',
+  )
+  await expect(pdf(page).locator('.quote-highlight').first()).toBeVisible()
+})
 test('双结果流、组合条件、原句高亮与独立摘录筛选', async ({ page }) => {
   await enter(page)
   await findText(page, 'graph')

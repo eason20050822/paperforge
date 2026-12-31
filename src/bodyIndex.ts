@@ -98,7 +98,7 @@ class BodyEngine {
       .map((p) => ({
         id: p.id,
         pages: p.pages,
-        stamp: '1-' + (p.pdfKey || [p.added, p.size, p.pages].join('-')),
+        stamp: '2-' + (p.pdfKey || [p.added, p.size, p.pages].join('-')),
       }))
     const key = JSON.stringify(docs)
     if (key === this.manifest) return

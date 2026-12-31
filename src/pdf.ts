@@ -41,7 +41,9 @@ export async function readPage(doc: PDFDocumentProxy, n: number) {
   return normalizePdfHan(
     content.items
       .flatMap((item) => ('str' in item ? [item.str + (item.hasEOL ? '\n' : '')] : []))
-      .join(' ')
+      // PDF.js returns explicit space items for separate words. Font changes
+      // can split one word into multiple text runs without a separator.
+      .join('')
       .replace(/[ \t]+/g, ' ')
       .trim(),
   )
