@@ -361,3 +361,44 @@
     display: none;
   }
 }
+
+.body-sentence {
+  position: absolute;
+  pointer-events: none;
+  background: #ffda6645;
+  mix-blend-mode: multiply;
+  border-radius: 2px;
+  z-index: 1;
+}
+.match-step,
+.take-sentence {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--copy);
+}
+.match-step span {
+  min-width: 31px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.match-location .take-sentence {
+  background: var(--weak);
+  color: var(--accent);
+  border-radius: 5px;
+  padding: 4px 6px;
+  font-weight: 530;
+}
+.match-location .take-sentence:hover {
+  background: var(--tint);
+}
+@media (max-width: 450px) {
+  .match-location {
+    gap: 3px;
+    font-size: 11px;
+    padding-left: 8px;
+  }
+  .match-step {
+    gap: 0;
+  }
+}

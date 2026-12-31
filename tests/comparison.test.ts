@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { emptyNotes, SearchIndex, type Paper } from '../src/model'
+import { note } from '../src/export'
 import {
   appendComparison,
   canCompare,
   changeComparison,
   comparePath,
+  documentedPairs,
   linkedPage,
   pairHistory,
 } from '../src/comparison'
@@ -56,6 +58,18 @@ describe('双篇对照', () => {
     expect(directed.owner.id).toBe('two')
     const history = pairHistory({ ...b, edges: directed.edges }, { ...a, edges: next.edges })
     expect(history.map((row) => row.n.id)).toEqual(['third', 'second', 'first'])
+  })
+  it('两篇均带原始页码和方向导出，合集仅包含两端都选中的记录', () => {
+    const owner = { ...a, edges: appendComparison(a, b, '改进', first).edges }
+    const ps = [owner, b, sample('three')]
+    expect(documentedPairs(ps)).toHaveLength(1)
+    expect(documentedPairs([owner, ps[2]])).toHaveLength(0)
+    for (const paper of [owner, b]) {
+      const md = note(paper, new Map(), ps)
+      expect(md).toContain('改进 · one (p.5) → two (p.3)')
+      expect(md).toContain(first.note.trim())
+    }
+    expect(note(ps[2], new Map(), ps)).not.toContain('双篇对照')
   })
   it('对照记录支持全文搜索、修订和只删除记录', () => {
     const owner = { ...a, edges: appendComparison(a, b, '改进', first).edges }

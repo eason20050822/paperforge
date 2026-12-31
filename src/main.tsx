@@ -54,7 +54,8 @@ import { validConfig, disabledAssist, type AssistConfig } from './assist'
 import { Reader } from './Reader'
 import { SplitReader } from './SplitReader'
 import { WritingDesk } from './WritingDesk'
-import type { Writing } from './writing'
+import { WritingPrint } from './WritingPrint'
+import { evidenceChanged, type Writing } from './writing'
 import { Library, Matrix, type Shared } from './Collections'
 import { PrintReport, Publish } from './Publish'
 import { bodyIndex } from './bodyIndex'
@@ -245,8 +246,13 @@ function App() {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [pending, trouble])
+  function review(p: Paper, next: Paper) {
+    if (writing?.verified.includes(p.id) && evidenceChanged(p, next))
+      changeDraft({ ...writing, verified: writing.verified.filter((id) => id !== p.id) })
+  }
   const patch: Patch = (p, changes) => {
     const next = { ...p, ...changes, updated: Math.max(p.updated + 1, Date.now()) }
+    review(p, next)
     index.current.put(next)
     setPapers((old) => old.map((x) => (x.id === p.id ? next : x)))
     setPending((x) => x + 1)
@@ -321,6 +327,7 @@ function App() {
         updated: Math.max(p.updated + 1, Date.now()),
       }
       await savePaper(next, file)
+      review(p, next)
       index.current.put(next)
       setPapers((old) => old.map((x) => (x.id === p.id ? next : x)))
       notify('PDF 已关联，保留原题录与笔记')
@@ -419,7 +426,16 @@ function App() {
         )
       )
         return
-      await restore(entries, positions, incoming)
+      const restoredIds = new Set(entries.map(({ p }) => p.id))
+      const retained =
+        writing && !incoming && same
+          ? {
+              ...writing,
+              verified: writing.verified.filter((id) => !restoredIds.has(id)),
+              updated: Date.now(),
+            }
+          : undefined
+      await restore(entries, positions, incoming || retained)
       setSettings(preferences)
       await refresh()
       setRevision((x) => x + 1)
@@ -610,6 +626,7 @@ function App() {
           <main inert={!!busy}>
             {route === 'reader' && current ? (
               <Reader
+                library={papers}
                 attach={(file) => attachPDF(current, file)}
                 config={assist}
                 key={current.id + revision}
@@ -818,17 +835,21 @@ function App() {
           </div>
         )}
       </div>
-      {(printing || route === 'publish') && (
-        <PrintReport
-          ps={
-            route === 'split' && left && right
-              ? [left, right]
-              : route === 'reader' && current
-                ? [current]
-                : selected
-          }
-          cols={prefs.columns}
-        />
+      {printing && route === 'writing' ? (
+        <WritingPrint writing={writing} papers={papers} selected={selected} />
+      ) : (
+        (printing || route === 'publish') && (
+          <PrintReport
+            ps={
+              route === 'split' && left && right
+                ? [left, right]
+                : route === 'reader' && current
+                  ? [current]
+                  : selected
+            }
+            cols={prefs.columns}
+          />
+        )
       )}
     </>
   )

@@ -12,6 +12,7 @@ import { dateText, fields, keys, startOfWeek, value, type Paper, type Column } f
 import { copyText, download, review, weekly } from './export'
 import { Head, Picker, type Shared } from './Collections'
 import { RegionImage } from './RegionTools'
+import { documentedPairs } from './comparison'
 
 const num = (i: number) => String(i + 1).padStart(2, '0')
 // Bound individual print blocks even for pasted pages of text or unbroken strings.
@@ -79,6 +80,7 @@ function PrintTable({
   )
 }
 export function PrintReport({ ps, cols }: { ps: Paper[]; cols: Column[] }) {
+  const pairs = documentedPairs(ps)
   const groups = Array.from({ length: Math.ceil(cols.length / 3) }, (_, i) =>
     cols.slice(i * 3, i * 3 + 3),
   )
@@ -116,7 +118,7 @@ export function PrintReport({ ps, cols }: { ps: Paper[]; cols: Column[] }) {
       <section className="cover print-contents">
         <div className="runhead">PaperForge　 /　目录　　 {dateText(Date.now())}</div>
         <p>
-          共 {ps.length} 篇文献　 ·　 {cols.length} 个对比维度
+          共 {ps.length} 篇文献　 ·　 {ps.length > 1 ? cols.length : 0} 个对比维度
         </p>
         {ps.some((p) => p.sample) && <p>示例研究均为虚构练习材料，含模拟数据，请勿正式引用。</p>}
         <h2>目录</h2>
@@ -130,6 +132,11 @@ export function PrintReport({ ps, cols }: { ps: Paper[]; cols: Column[] }) {
             <span>{p.year.slice(0, 12)}</span>
           </a>
         ))}
+        {!!pairs.length && (
+          <a href="#observations">
+            <b>附</b>双篇对照记录
+          </a>
+        )}
         {ps.length >= 2 && (
           <a href="#compare">
             <b>附</b>文献对比矩阵
@@ -187,6 +194,30 @@ export function PrintReport({ ps, cols }: { ps: Paper[]; cols: Column[] }) {
           )}
         </section>
       ))}
+      {!!pairs.length && (
+        <section className="print-section" id="observations">
+          <div className="runhead">PaperForge　 /　双篇对照记录　 {pairs.length} 条</div>
+          <h2>双篇对照记录</h2>
+          {pairs.flatMap(({ source, target, note, kind }) =>
+            parts(note.note).map((text, r) => (
+              <div className="print-card" key={source.id + note.id + '-' + r}>
+                <h3>
+                  {num(ps.indexOf(source))}　p.{note.sourcePage}　{kind}　{num(ps.indexOf(target))}
+                  　p.{note.targetPage}
+                  {r ? '（续）' : ''}
+                </h3>
+                {!r && (
+                  <p>
+                    {source.title.slice(0, 160)} {kind === '对比' ? '↔' : '→'}{' '}
+                    {target.title.slice(0, 160)}
+                  </p>
+                )}
+                <div>{text}</div>
+              </div>
+            )),
+          )}
+        </section>
+      )}
       {ps.length >= 2 && (
         <div id="compare">
           {groups.map((chunk, i) => (
@@ -228,7 +259,19 @@ export function Publish({ shared }: { shared: Shared }) {
           <button
             className="btn primary"
             disabled={!selected.length}
-            onClick={() => window.print()}
+            onClick={async () => {
+              try {
+                await Promise.all(
+                  Array.from(
+                    document.querySelectorAll<HTMLImageElement>('.print-figure img'),
+                    (img) => img.decode(),
+                  ),
+                )
+                window.print()
+              } catch {
+                notify('有图表未能加载，请先核对原文摘录。')
+              }
+            }}
           >
             <Printer />
             打印 / 存为 PDF

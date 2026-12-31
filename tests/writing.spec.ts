@@ -109,13 +109,11 @@ test('真实导入的题录须先核对，重复键可修改，备份恢复写�
   await body(p).fill('先保留这段文本')
   const invalid = structuredClone(b)
   invalid.writing.sections = []
-  await p
-    .getByLabel('选择 JSON 备份')
-    .setInputFiles({
-      name: 'broken.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(invalid)),
-    })
+  await p.getByLabel('选择 JSON 备份').setInputFiles({
+    name: 'broken.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(invalid)),
+  })
   await expect(p.getByRole('dialog')).toContainText('无法恢复')
   await button(p, '关闭').click()
   await expect(body(p)).toHaveValue('先保留这段文本')
@@ -129,6 +127,42 @@ test('真实导入的题录须先核对，重复键可修改，备份恢复写�
   await restoreJSON(p, legacy)
   await button(p, '相关工作').click()
   await expect(body(p)).toHaveValue(b.writing.sections[0].text)
+})
+test('修改出版字段保留原题录，核对状态随证据变化失效，打印与恢复保留写作内容', async ({
+  page: p,
+}) => {
+  await open(p, true)
+  await body(p).fill('可追溯原文 [@demotrusted]。')
+  await button(p, '编辑引用键 demotrusted').click()
+  await p.getByText('出版类型与卷期页码').click()
+  await p.getByLabel('文献类型').selectOption('article')
+  await p.getByLabel('卷号').fill('15')
+  await p.getByLabel('期号').fill('3')
+  await p.getByLabel('起止页码').fill('72-88')
+  await button(p, '保存引文信息').click()
+  await expect(p.locator('.desk-refs')).toContainText('15(3): 72-88')
+  await expect(button(p, '插入引用 demotrusted')).toBeDisabled()
+  await button(p, '标记已核对').click()
+  await p.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+  await expect(p.locator('.writing-print')).toContainText('可追溯原文 [1]。')
+  await expect(p.locator('.writing-print li')).toContainText('15(3): 72-88')
+  await expect(p.locator('.writing-print .print-notice')).toHaveCount(1)
+  await p.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+  const b = await exportJSON(p)
+  const item = b.entries.find(
+    (item: { paper: { id: string } }) => item.paper.id === 'trusted',
+  ).paper
+  expect(item.publication).toEqual({ type: 'article', number: '3', volume: '15', pages: '72-88' })
+  expect(item.bibtex).not.toContain('72-88')
+  await restoreJSON(p, b)
+  await button(p, '相关工作').click()
+  await expect(p.locator('.desk-refs')).toContainText('15(3): 72-88')
+  await expect(button(p, '插入引用 demotrusted')).toBeEnabled()
+  await button(p, '回到原文').click()
+  await p.getByLabel('核心方法', { exact: true }).fill('尚待确认的新方法')
+  await button(p, '相关工作').click()
+  await expect(button(p, '插入引用 demotrusted')).toBeDisabled()
+  await expect(body(p)).toHaveValue('可追溯原文 [@demotrusted]。')
 })
 test('新教学档案含真图、表、公式，示例原句可检索到第 2 页', async ({ page: p }) => {
   await enter(p, true)

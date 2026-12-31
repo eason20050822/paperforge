@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { BodyIndex, fold, grams, blankFilters, matchesFilters, splitTerms } from '../src/fulltext'
+import {
+  occurrences,
+  matchWindow,
+  BodyIndex,
+  fold,
+  grams,
+  blankFilters,
+  matchesFilters,
+  splitTerms,
+} from '../src/fulltext'
 import { SearchIndex, emptyNotes, type Paper } from '../src/model'
 const block = (id: string, page: number, text: string, stamp = 'v1') => ({ id, page, text, stamp })
 describe('PDF page index', () => {
@@ -51,6 +60,27 @@ describe('PDF page index', () => {
     expect(db.size).toBe(0)
     expect(db.query('semantic').count).toBe(0)
   })
+  it('compacts shared postings, replaces the PDF and keeps only new pages after a rebuild', () => {
+    const db = new BodyIndex()
+    for (let n = 1; n <= 12; n++) {
+      db.put(block('x', n, 'common indexing 旧版详述'))
+      db.put(block('y', n, 'common indexing 保留'))
+    }
+    db.retain([
+      { id: 'x', stamp: 'v2', pages: 1 },
+      { id: 'y', stamp: 'v1', pages: 4 },
+    ])
+    expect(db.query('common').count).toBe(4)
+    expect(db.query('旧版').hits).toEqual([])
+    db.put(block('x', 1, 'common indexing 新版', 'v2'))
+    db.put(block('y', 4, ''))
+    expect(db.query('common indexing 新版').hits.map((h) => h.id)).toEqual(['x'])
+    expect(db.query('common').count).toBe(4)
+    db.retain([])
+    db.put(block('y', 4, 'common rebuilt'))
+    expect(db.query('common').count).toBe(1)
+    expect(db.query('indexing').count).toBe(0)
+  })
   it('keeps partial and mixed terms searchable at scale', () => {
     const db = new BodyIndex()
     for (let page = 1; page <= 1250; page++)
@@ -97,5 +127,31 @@ describe('PDF page index', () => {
     expect(notes.search('title', true)).toEqual([])
     expect(notes.search('两 跳', true)).toHaveLength(2)
     expect(notes.search('"两 跳"', true)[0].field).toBe('excerpt-a')
+  })
+})
+
+describe('正文原句定位', () => {
+  it('按文中位置展开同页命中，去掉重复词且跳过空串', () => {
+    const s = '图 1。Graph 图 2。GRAPH。'
+    const items = occurrences(
+      s,
+      ['graph', '图', 'graph', ''].map((text) => ({ offset: 0, text })),
+    )
+    expect(items.map((m) => m.text)).toEqual(['图', 'graph', '图', 'graph'])
+    expect(matchWindow(s, items[1])?.sentence).toBe('Graph 图 2。')
+    expect(matchWindow(s, items[3])?.sentence).toBe('GRAPH。')
+  })
+  it('中英文句界、连字符断行、小数、引文缩写和超长块', () => {
+    const s =
+      '上一句。模型分\n数为0.81，参照图2。See Fig. 1 for the evalua-\ntion results. A control follows.'
+    function window(text: string) {
+      return matchWindow(s, { offset: 0, text })
+    }
+    expect(window('0.81')?.sentence).toBe('模型分数为0.81，参照图2。')
+    expect(window('evaluation')?.sentence).toBe('See Fig. 1 for the evaluation results.')
+    expect(window('none')).toBeUndefined()
+    expect(matchWindow('a'.repeat(1500), { offset: 900, text: 'a' })?.sentence.length).toBeLessThan(
+      700,
+    )
   })
 })

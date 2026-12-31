@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
-import { emptyNotes, type Paper } from '../src/model'
+import { emptyNotes, validPublication, type Paper } from '../src/model'
 import { parseBibliography } from '../src/bib'
 import {
   catalog,
@@ -16,6 +16,7 @@ import {
   analyze,
   startWriting,
   evidenceText,
+  evidenceChanged,
   insertAt,
   groupsOf,
   validWriting,
@@ -73,6 +74,42 @@ function section(text: string, style: Style = 'gb'): Writing {
 }
 
 describe('离线参考文献格式化', () => {
+  it('手工补录出版项目与类型会更新预览和 BibTeX，保留原始数据', () => {
+    const p = card('@misc{manual,title={论文},year=2024,author={白雪}}')
+    const source = p.bibtex
+    p.publication = { type: 'mastersthesis', address: '南京', publisher: '示例大学' }
+    const w = section('[@manual]')
+    const a = analyze(w, catalog([p]))
+    expect(a.incomplete).toHaveLength(0)
+    expect(plain(a.lines[0].spans)).toContain('论文[D]. 南京: 示例大学, 2024.')
+    expect(relatedMarkdown(w, a)).toContain('论文\\[D\\]. 南京: 示例大学, 2024.')
+    expect(bibliography(a)).toContain('@mastersthesis{manual')
+    expect(bibliography(a)).toContain('school = {示例大学}')
+    expect(p.bibtex).toBe(source)
+    expect(validPublication(p.publication)).toBe(true)
+    for (const invalid of [
+      null,
+      [],
+      { type: 'article{foo' },
+      { issue: 5 },
+      { url: 5 },
+      { constructor: 'x' },
+    ])
+      expect(validPublication(invalid)).toBe(false)
+  })
+  it('题录、摘录和证据变化必须重新核对，单独改键、评分和标签无需复核', () => {
+    for (const changes of [
+      { method: '新方法' },
+      { pdfKey: 'new' },
+      { limits: '待验证' },
+      { excerpts: [] },
+      { year: '2020' },
+      { publication: { volume: '11' } },
+    ])
+      expect(evidenceChanged(journal, { ...journal, ...changes })).toBe(true)
+    for (const changes of [{ citekey: 'new' }, { rating: 1 }, { tags: ['a'] }])
+      expect(evidenceChanged(journal, { ...journal, ...changes })).toBe(false)
+  })
   it('解析宏、引文键、卷期、页码和 DOI，国标中文四人只列三位', () => {
     expect(plain(formatReference(reference(journal), 'gb'))).toBe(
       '徐一, 金华, 吴可, 等. 跨领域知识融合[J]. 数据工程, 2023, 16(3): 10-18. DOI: 10.1234/lit.23.',
@@ -193,7 +230,8 @@ describe('写作台 · 解析、核对与导出', () => {
     const w = section('[@smith:2024; @first]', 'apa')
     const a = analyze(w, catalog([...ps, ref]))
     expect(a.lines.map((row) => row.ref.key)).toEqual(['first', 'smith:2024'])
-    expect(relatedMarkdown(w, a)).toContain('(Smith & Johnson, 2024b; Smith & Johnson, 2024a)')
+    expect(relatedMarkdown(w, a)).toContain('(Smith & Johnson, 2024a; Smith & Johnson, 2024b)')
+    expect(a.sections[0].text).toBe('[@smith:2024; @first]')
     expect(relatedLatex(w, a)).toContain('\\hypertarget{ref.1}')
   })
   it('按主题分组，插入证据保留页码、光标和手工正文', () => {

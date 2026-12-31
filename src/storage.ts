@@ -4,7 +4,16 @@ import { validWriting, type Writing } from './writing'
 import { validKey } from './references'
 import { validRegion, serializable, hydrateImages } from './region'
 import { decode, openPDF } from './pdf'
-import { columns, keys, relations, colors, statuses, type Paper, type Column } from './model'
+import {
+  columns,
+  keys,
+  relations,
+  colors,
+  statuses,
+  validPublication,
+  type Paper,
+  type Column,
+} from './model'
 
 interface Library extends DBSchema {
   papers: { key: string; value: Paper }
@@ -197,7 +206,8 @@ export async function backup(ps: Paper[], preferences: Preferences, writing?: Wr
         p.edges?.some((e) => e.notes?.length) ||
         p.methods?.length ||
         p.dimensions?.length ||
-        p.citekey,
+        p.citekey ||
+        p.publication,
     )
       ? 3
       : 2
@@ -243,6 +253,7 @@ export function validate(p: Paper) {
     Number.isFinite(p.size) &&
     p.size >= 0 &&
     (!p.citekey || validKey(p.citekey)) &&
+    (p.publication === undefined || validPublication(p.publication)) &&
     ['abstract', 'doi', 'arxiv', 'citekey', 'lessonId'].every(
       (k) => p[k as keyof Paper] === undefined || typeof p[k as keyof Paper] === 'string',
     ) &&

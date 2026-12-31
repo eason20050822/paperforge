@@ -146,3 +146,46 @@
     widows: 3;
   }
 }
+
+@media print {
+  .writing-print {
+    font:
+      11.5pt/1.85 'Times New Roman',
+      SimSun,
+      'Songti SC',
+      'Noto Serif CJK SC',
+      serif;
+  }
+  .writing-print h1 {
+    font-size: 20pt;
+    text-align: center;
+    margin: 8mm 0;
+  }
+  .writing-print h2 {
+    font-size: 14pt;
+    margin: 6mm 0 2mm;
+  }
+  .writing-print p {
+    white-space: pre-wrap;
+    line-height: 1.9;
+    overflow-wrap: anywhere;
+  }
+  .writing-print .print-notice {
+    font-size: 9pt;
+    color: #5f6371;
+  }
+  .writing-print li {
+    list-style: none;
+    font-size: 10.5pt;
+    line-height: 1.55;
+    margin: 2.6mm 0 0 8mm;
+    text-indent: -8mm;
+    break-inside: avoid;
+  }
+  .writing-print .runhead {
+    font:
+      9pt Inter,
+      sans-serif;
+    border-bottom: 1px solid #555;
+  }
+}

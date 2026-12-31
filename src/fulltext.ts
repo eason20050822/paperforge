@@ -34,6 +34,17 @@ export function fold(text: string, offsets?: number[]) {
       i++
       continue
     }
+    // Avoid creating a normalization and regular-expression result per ASCII or
+    // unified Han character. Compatibility forms and ligatures take the slow path.
+    const code = c.charCodeAt(0)
+    if (code < 128 || (code >= 0x3400 && code <= 0x9fff)) {
+      if (code !== 32 && (code < 9 || code > 13)) {
+        output += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : c
+        offsets?.push(i)
+      }
+      i++
+      continue
+    }
     const f = c
       .normalize('NFKC')
       .toLowerCase()
@@ -123,7 +134,7 @@ function excerpt(b: Block, matches: Phrase[]): BodyHit {
 export class BodyIndex {
   private pages = new Map<number, Block>()
   private keys = new Map<string, number>()
-  private lists = new Map<string, Set<number>>()
+  private lists = new Map<string, number[]>()
   private next = 0
   get size() {
     return this.pages.size
@@ -132,17 +143,44 @@ export class BodyIndex {
     const b = this.pages.get(n)!
     for (const key of grams(b.compact)) {
       const list = this.lists.get(key)!
-      list.delete(n)
-      if (!list.size) this.lists.delete(key)
+      const at = list.indexOf(n)
+      if (at >= 0) list.splice(at, 1)
+      if (!list.length) this.lists.delete(key)
     }
     this.pages.delete(n)
     this.keys.delete(b.id + ':' + b.page)
   }
   retain(docs: PageSource[]) {
     const wanted = new Map(docs.map((d) => [d.id, d]))
+    const discarded: number[] = []
     for (const [n, b] of this.pages) {
       const doc = wanted.get(b.id)
-      if (!doc || doc.stamp !== b.stamp || b.page > doc.pages) this.remove(n)
+      if (!doc || doc.stamp !== b.stamp || b.page > doc.pages) discarded.push(n)
+    }
+    if (!discarded.length) return
+    if (discarded.length === this.pages.size) {
+      this.pages.clear()
+      this.keys.clear()
+      this.lists.clear()
+      this.next = 0
+      return
+    }
+    if (discarded.length === 1) {
+      this.remove(discarded[0])
+      return
+    }
+    // Compact every posting once, instead of rebuilding all grams per deleted page.
+    for (const n of discarded) {
+      const b = this.pages.get(n)!
+      this.pages.delete(n)
+      this.keys.delete(b.id + ':' + b.page)
+    }
+    for (const [key, list] of this.lists) {
+      let write = 0
+      for (const n of list) if (this.pages.has(n)) list[write++] = n
+      if (!write) this.lists.delete(key)
+      else if (write < list.length / 2) this.lists.set(key, list.slice(0, write))
+      else list.length = write
     }
   }
   put(page: PageText) {
@@ -155,9 +193,11 @@ export class BodyIndex {
     this.pages.set(n, { ...page, compact })
     this.keys.set(key, n)
     for (const g of grams(compact)) {
-      let list = this.lists.get(g)
-      if (!list) this.lists.set(g, (list = new Set()))
-      list.add(n)
+      // grams() is already unique on each page. Append-only numeric arrays
+      // avoid a separate hash table for every term in the library.
+      const list = this.lists.get(g)
+      if (list) list.push(n)
+      else this.lists.set(g, [n])
     }
   }
   query(q: string, ids?: string[], limit = 100): QueryResult {
@@ -167,12 +207,12 @@ export class BodyIndex {
     if (!terms.length) return { hits: [], count: 0 }
     const phrase = terms.join('')
     const allowed = ids && new Set(ids)
-    let candidates: Set<number> | undefined
+    let candidates: number[] | undefined
     for (const term of terms)
       for (const token of grams(term)) {
         const group = this.lists.get(token)
         if (!group) return { hits: [], count: 0 }
-        if (!candidates || group.size < candidates.size) candidates = group
+        if (!candidates || group.length < candidates.length) candidates = group
       }
     const exact: Array<[Block, Phrase[]]> = [],
       partial: typeof exact = []
@@ -198,4 +238,71 @@ export class BodyIndex {
     }
     return { count, hits: [...exact, ...partial].slice(0, limit).map(([b, ms]) => excerpt(b, ms)) }
   }
+}
+
+// Expand a single result page in the reader, not every candidate page in the worker.
+// Keep the original compact offsets so a rect can span several PDF.js text runs.
+export function occurrences(raw: string, hits: Phrase[]) {
+  const text = fold(raw)
+  const found: Phrase[] = []
+  for (const term of new Set(hits.map((h) => h.text))) {
+    if (!term) continue
+    let at = text.indexOf(term)
+    while (at !== -1) {
+      found.push({ offset: at, text: term })
+      at = text.indexOf(term, at + term.length)
+    }
+  }
+  found.sort((a, b) => a.offset - b.offset || b.text.length - a.text.length)
+  return found.filter((m, i) => !i || m.offset !== found[i - 1].offset)
+}
+export function matchWindow(raw: string, hit: Phrase) {
+  const offsets: number[] = []
+  const compact = fold(raw, offsets)
+  const offset = compact.startsWith(hit.text, hit.offset) ? hit.offset : compact.indexOf(hit.text)
+  if (!hit.text || offset < 0 || offset >= compact.length) return
+  const begin = offsets[offset]
+  const tail = offsets[offset + hit.text.length - 1]
+  const end = tail + (raw.codePointAt(tail)! > 0xffff ? 2 : 1)
+  // Treat hard stops as sentence boundaries but keep line-wrapped prose, decimals
+  // and common citation abbreviations together. Avoid selecting an entire table.
+  const stops = /[。！？!?][”’"」』)]*|[.][”’")\]]*(?=\s|$)|\n[ \t]*\n/g
+  const isAbbrev = (s: string, index: number) =>
+    /(?:\b(?:e\.g|i\.e|figs?|eqs?|tab|dr|mr|mrs|vs|al|no|[A-Z]))$/i.test(
+      s.slice(Math.max(0, index - 8), index),
+    )
+  const floor = Math.max(0, begin - 320)
+  const prefix = raw.slice(floor, begin + 1)
+  let start = floor
+  for (const m of prefix.matchAll(stops)) {
+    if (m.index >= begin - floor) break
+    if (m[0][0] === '.' && isAbbrev(prefix, m.index)) continue
+    start = floor + m.index + m[0].length
+  }
+  const left = raw.slice(start, begin)
+  for (const m of left.matchAll(
+    /(?:^|\n)(?:[A-Z0-9][A-Z\d ./_-]{2,}|(?:\d+(?:\.\d+)*[ \t]+)[A-Z][^.!?。！？\n]{0,52}|Abstract|Introduction|References)\n/g,
+  )) {
+    if (!m.index || /^\s*\d/.test(m[0])) start = begin - left.length + m.index + m[0].length
+  }
+  const lastStop = raw.slice(begin, end).match(/[。！？.!?][”’"」』)\]]*$/)
+  let until = end
+  if (!lastStop) {
+    const window = raw.slice(end, end + 320)
+    until = end + window.length
+    for (const m of window.matchAll(stops)) {
+      if (m[0][0] === '.' && isAbbrev(raw, end + m.index)) continue
+      until = end + m.index + m[0].length
+      break
+    }
+  }
+  while (start < begin && /\s/.test(raw[start])) start++
+  while (until > end && /\s/.test(raw[until - 1])) until--
+  const sentence = raw
+    .slice(start, until)
+    .replace(/([A-Za-z])-\n\s*(?=[a-z])/g, '$1')
+    .replace(/(\p{Script=Han})\s+(?=\p{Script=Han})/gu, '$1')
+    .replace(/\s+/gu, ' ')
+    .trim()
+  return { begin, end, start, until, sentence }
 }

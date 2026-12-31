@@ -33,9 +33,49 @@ export type ComparisonNote = {
 }
 export type PaperEdge = { target: string; kind: Relation; notes?: ComparisonNote[] }
 export type Draft = { values: Notes; originals: Partial<Notes>; model: string; pages: number }
+export const publicationTypes = {
+  article: '期刊文章',
+  inproceedings: '会议论文',
+  book: '专著',
+  incollection: '专著章节',
+  mastersthesis: '硕士论文',
+  phdthesis: '博士论文',
+  techreport: '报告',
+  online: '网络资源',
+  dataset: '数据集',
+  misc: '其他',
+}
+export const publicationFields = {
+  volume: '卷号',
+  number: '期号',
+  pages: '起止页码',
+  address: '出版地',
+  publisher: '出版者或授予单位',
+  url: '资料网址',
+  urldate: '引用日期',
+}
+export type Publication = { type?: keyof typeof publicationTypes } & Partial<
+  Record<keyof typeof publicationFields, string>
+>
+export function validPublication(value: unknown) {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.entries(value).every(
+      ([name, content]) =>
+        typeof content === 'string' &&
+        !!content.trim() &&
+        (name === 'type'
+          ? Object.hasOwn(publicationTypes, content)
+          : Object.hasOwn(publicationFields, name)),
+    )
+  )
+}
 export interface Paper extends Notes {
   pdfKey?: string
   citekey?: string
+  publication?: Publication
   abstract?: string
   doi?: string
   arxiv?: string

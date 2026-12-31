@@ -102,3 +102,33 @@ test('同一文献 ID 恢复新 PDF 后淘汰旧索引，手机端落在正文�
   await expect(pdf(page).locator('.body-highlight').first()).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
 })
+
+test('同页切换命中并一键摘录整句，记录定位与页码', async ({ page }) => {
+  await enter(page, true)
+  await findText(page, 'source')
+  await page
+    .locator('.body-results button')
+    .filter({ hasText: 'TrustED' })
+    .filter({ hasText: 'p.2' })
+    .first()
+    .click()
+  const hit = pdf(page, 2).locator('.body-highlight').first()
+  await expect(hit).toBeInViewport()
+  await expect(pdf(page, 2).locator('.body-sentence').first()).toBeVisible()
+  const top = await hit.evaluate((e) => (e as HTMLElement).offsetTop)
+  await button(page, '本页下一处').click()
+  await expect(page.locator('.match-step')).toContainText('2 /')
+  await expect
+    .poll(async () => Math.abs((await hit.evaluate((e) => (e as HTMLElement).offsetTop)) - top))
+    .toBeGreaterThan(10)
+  await button(page, '本页上一处').click()
+  await button(page, '本页下一处').click()
+  await button(page, '摘录本句').click()
+  const item = page.locator('.quotes article').first()
+  await expect(item).toContainText('p.2')
+  await expect(item).toContainText(
+    'Suppose two independent sources have relevance scores of 0.9 and 0.3.',
+  )
+  await expect(hit).toHaveCount(0)
+  await expect(pdf(page, 2).locator('.quote-highlight').first()).toBeVisible()
+})

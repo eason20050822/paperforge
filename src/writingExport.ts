@@ -231,7 +231,7 @@ function bibEntry(r: Reference) {
   }
   if (r.url) fields.url = r.url
   if (r.pages) fields.pages = r.pages.replace(/–/g, '--')
-  if (r.issue && !fields.number) {
+  if (r.issue) {
     fields.number = r.issue
     delete fields.issue
   }
@@ -242,6 +242,11 @@ function bibEntry(r: Reference) {
     else if (r.kind === 'report') fields.institution ||= r.venue
     else if (r.kind === 'book') fields.publisher ||= r.venue
     else if (!r.arxiv) fields.howpublished ||= r.venue
+  }
+  if (r.kind === 'thesis' || r.kind === 'report') {
+    const school = r.publisher || r.venue
+    if (school) fields[r.kind === 'thesis' ? 'school' : 'institution'] = school
+    delete fields.publisher
   }
   if (r.p.sample) fields.note = '教学示例，数据为模拟值，请勿正式引用'
   const values = Object.entries(fields)

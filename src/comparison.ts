@@ -56,3 +56,16 @@ export function changeComparison(owner: Paper, id: string, text: string | null) 
     return { ...e, notes }
   })
 }
+
+export function documentedPairs(papers: Paper[], involving?: string) {
+  const sourceById = new Map(papers.map((p) => [p.id, p]))
+  return papers
+    .flatMap((source) =>
+      (source.edges || []).flatMap((edge) => {
+        const target = sourceById.get(edge.target)
+        if (!target || (involving && source.id !== involving && target.id !== involving)) return []
+        return (edge.notes || []).map((note) => ({ source, target, kind: edge.kind, note }))
+      }),
+    )
+    .sort((a, b) => b.note.at - a.note.at)
+}

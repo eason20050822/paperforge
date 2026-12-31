@@ -5,6 +5,8 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
+    "bench:index": "node --expose-gc scripts/benchmark-index.mjs",
+    "verify:tex": "node scripts/verify-tex.mjs",
     "test:migration": "node scripts/migration.mjs",
     "screenshot": "node scripts/capture.mjs",
     "licenses": "node scripts/licenses.mjs",

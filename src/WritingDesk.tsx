@@ -12,6 +12,7 @@ import {
   FileText,
   Layers,
   PenLine,
+  Printer,
   Plus,
   Trash2,
 } from 'lucide-react'
@@ -353,7 +354,8 @@ export function WritingDesk({ shared, saved, save, locate }: DeskProps) {
           )}
           {dangling.length > 0 && <span>悬空引用 {dangling.length}</span>}
           {conflicts > 0 && <span>引用键重复 {conflicts}</span>}
-          {!anyIssues && (warnings ? '待检查 ' + warnings : '引用完整')}
+          {!anyIssues &&
+            (warnings ? '待检查 ' + warnings : a.lines.length ? '引用完整' : '尚无引用')}
         </button>
         <button
           className={a.unused.length ? 'warning' : ''}
@@ -418,6 +420,16 @@ export function WritingDesk({ shared, saved, save, locate }: DeskProps) {
             >
               <FileText />
               related_work.md
+            </button>
+            <button
+              className="btn"
+              onClick={() => {
+                close()
+                requestAnimationFrame(() => window.print())
+              }}
+            >
+              <Printer />
+              打印相关工作 / 存为 PDF
             </button>
             <button
               className="btn"

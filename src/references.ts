@@ -76,12 +76,13 @@ function genre(type: string, preprint: boolean, online: boolean): keyof typeof c
 }
 export function reference(p: Paper) {
   const record = parseBibliography(p.bibtex || '').records[0]
-  const fields = record?.fields || (Object.create(null) as Record<string, string>)
+  const { type: override, ...changes } = p.publication || {}
+  const fields: Record<string, string> = { ...record?.fields, ...changes }
   const key =
     [p.citekey, record?.key].find((k): k is string => !!k && validKey(k)) ||
     parseBibliography(makeBib(p)).records[0]?.key ||
     'paper' + p.id
-  const type = record?.entryType || 'misc'
+  const type = override || record?.entryType || 'misc'
   const title = normalize(p.title || fields.title || '')
   const authorNames = p.authors || record?.authors || ''
   const raw =
@@ -110,7 +111,8 @@ export function reference(p: Paper) {
   const url = fields.url || (arxiv ? 'https://arxiv.org/abs/' + arxiv : '')
   const kind = genre(
     type,
-    !!arxiv &&
+    !override &&
+      !!arxiv &&
       (!['article', 'inproceedings', 'conference'].includes(type) ||
         /^(?:arxiv|preprint)/i.test(venue)),
     !!url,
@@ -230,7 +232,7 @@ export function formatReference(r: Reference, style: Style, suffix = ''): Span[]
     if (content) add(' ' + content)
   }
   const pubDate = (year || 'n.d.') + suffix
-  const resource = arxiv ? 'arXiv:' + arxiv : venue
+  const resource = kind === 'preprint' && arxiv ? 'arXiv:' + arxiv : venue
   if (style === 'gb') {
     if (author) add(end(author) + ' ')
     const id = r.type === 'proceedings' ? 'C' : code[kind]
@@ -256,7 +258,7 @@ export function formatReference(r: Reference, style: Style, suffix = ''): Span[]
     if (book) {
       add(title, true)
       finish()
-      tail(join([place, year]))
+      tail(join([place, year, doi ? 'doi: ' + doi : '']))
     } else {
       const inName = article || isIn || isOnline ? resource : ''
       const more = join([

@@ -13,7 +13,13 @@ import {
   Search,
   Undo2,
 } from 'lucide-react'
-import { type Paper, type Excerpt } from './model'
+import {
+  publicationFields,
+  publicationTypes,
+  type Publication,
+  type Paper,
+  type Excerpt,
+} from './model'
 import { Icon, Modal, type Patch } from './ui'
 import { RegionImage } from './RegionTools'
 import { groupsOf, evidenceText, type Writing, type Analysis } from './writing'
@@ -180,7 +186,7 @@ export function Evidence(props: EvidenceProps) {
                   <div className="evidence-key">
                     <button
                       className={repeated ? 'conflict' : ''}
-                      title="编辑引用键"
+                      title="编辑引用键与出版信息"
                       aria-label={'编辑引用键 ' + ref.key}
                       onClick={() => edit(ref)}
                     >
@@ -320,7 +326,18 @@ export function KeyDialog({
 }) {
   const [key, change] = useState(item.key)
   const [meta, edit] = useState(false)
-  const raw = reference({ ...item.p, citekey: undefined }).key
+  const [pub, setPub] = useState<Publication>(item.p.publication || {})
+  const [expanded, setExpanded] = useState(!!item.p.publication)
+  const original = reference({ ...item.p, citekey: undefined, publication: undefined })
+  const raw = original.key
+  const base: Record<string, string> = {
+    ...original.fields,
+    pages: original.pages,
+    number: original.issue,
+    publisher: original.publisher,
+    address: original.address,
+    url: original.url,
+  }
   const value = key.trim() || raw
   const taken = library.keys.get(value)?.some((r) => r.p.id !== item.p.id)
   const error = taken
@@ -336,7 +353,15 @@ export function KeyDialog({
         onSubmit={(e) => {
           e.preventDefault()
           if (!error) {
-            patch(item.p, { citekey: value === raw ? undefined : value })
+            const trimmed = Object.entries(pub)
+              .map(([k, v]) => [k, v.trim()])
+              .filter(([, v]) => v)
+            patch(item.p, {
+              citekey: value === raw ? undefined : value,
+              publication: trimmed.length
+                ? (Object.fromEntries(trimmed) as Publication)
+                : undefined,
+            })
             close()
           }
         }}
@@ -359,6 +384,43 @@ export function KeyDialog({
             用于写作台和导出的 BibTeX，保留原始题录。{used && '文中既有引用需手动核对。'}
           </p>
         )}
+        <details
+          className="publication"
+          open={expanded}
+          onToggle={(e) => setExpanded(e.currentTarget.open)}
+        >
+          <summary>出版类型与卷期页码</summary>
+          <div>
+            <label>
+              文献类型
+              <select
+                value={pub.type || ''}
+                onChange={(e) => setPub({ ...pub, type: e.target.value as Publication['type'] })}
+              >
+                <option value="">跟随题录 · {original.type}</option>
+                {Object.entries(publicationTypes).map(([value, name]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(Object.keys(publicationFields) as (keyof typeof publicationFields)[]).map((name) => (
+              <label key={name}>
+                {publicationFields[name]}
+                <input
+                  value={pub[name] || ''}
+                  onChange={(e) => setPub({ ...pub, [name]: e.target.value })}
+                  placeholder={
+                    base[name] ||
+                    (name === 'urldate' ? 'YYYY-MM-DD' : name === 'pages' ? '15-27' : '')
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          <p>留空沿用原题录。校正出版信息后，需重新核对证据。</p>
+        </details>
         <footer>
           <button type="button" className="link mr-auto" onClick={() => edit(true)}>
             编辑题录
@@ -367,7 +429,7 @@ export function KeyDialog({
             使用原键
           </button>
           <button className="btn primary" disabled={!!error}>
-            保存引用键
+            {expanded ? '保存引文信息' : '保存引用键'}
           </button>
         </footer>
       </form>

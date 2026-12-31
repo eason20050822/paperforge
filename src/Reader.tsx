@@ -286,6 +286,7 @@ function Tags({ p, patch, q }: { p: Paper; patch: Patch; q: string }) {
   )
 }
 export function Reader({
+  library,
   attach,
   config,
   p,
@@ -304,6 +305,7 @@ export function Reader({
   toggleFocus: () => void
   config: AssistConfig
   attach: (file: File) => Promise<void>
+  library: Paper[]
   remove: () => void
 }) {
   const [filter, filterBy] = useState('')
@@ -391,7 +393,9 @@ export function Reader({
           <Icon
             label="导出单篇 Markdown"
             className="ml-auto"
-            onClick={() => exportNote(p).catch(() => notify('导出失败，请检查可用内存。'))}
+            onClick={() =>
+              exportNote(p, false, library).catch(() => notify('导出失败，请检查可用内存。'))
+            }
           >
             <Download />
           </Icon>
@@ -413,7 +417,7 @@ export function Reader({
                 {p.excerpts.some((e) => e.region) && (
                   <button
                     onClick={() =>
-                      exportNote(p, true).catch(() => notify('打包失败，请检查可用内存。'))
+                      exportNote(p, true, library).catch(() => notify('打包失败，请检查可用内存。'))
                     }
                   >
                     <Download />
@@ -481,7 +485,7 @@ export function Reader({
               </details>
             )}
             {hit &&
-              ['topics', 'datasets', 'methods', 'dimensions', 'doi', 'arxiv'].includes(
+              ['topics', 'datasets', 'methods', 'dimensions', 'doi', 'arxiv', 'citekey'].includes(
                 hit.field,
               ) && (
                 <div className="search-meta">

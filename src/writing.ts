@@ -23,6 +23,25 @@ export type Writing = {
 export function newSection(title = '新小节'): Section {
   return { id: crypto.randomUUID(), title, text: '' }
 }
+export function evidenceChanged(p: Paper, next: Paper) {
+  const fields: (keyof Paper)[] = [
+    'title',
+    'authors',
+    'year',
+    'venue',
+    'doi',
+    'arxiv',
+    'bibtex',
+    'method',
+    'limits',
+    'pdfKey',
+    'excerpts',
+  ]
+  return (
+    fields.some((key) => p[key] !== next[key]) ||
+    JSON.stringify(p.publication || {}) !== JSON.stringify(next.publication || {})
+  )
+}
 export function startWriting(papers: Paper[], selected: Paper[]): Writing {
   return {
     title: '相关工作',
@@ -144,13 +163,20 @@ export function analyze(w: Writing, catalog: Catalog) {
     return { ref, number: i + 1, suffix, label, spans: formatReference(ref, w.style, suffix) }
   })
   const byKey = new Map(lines.map((l) => [l.ref.key, l]))
+  if (w.style === 'apa') {
+    for (const section of sections)
+      for (const token of section.tokens)
+        token.cites.sort(
+          (a, b) => (byKey.get(a.key)?.number ?? Infinity) - (byKey.get(b.key)?.number ?? Infinity),
+        )
+  }
   const usedIds = new Set(refs.map((r) => r.p.id))
   const selected = new Set(w.selected),
     verified = new Set(w.verified)
   const unused = w.selected.filter((id) => catalog.ids.has(id) && !usedIds.has(id))
   const unchecked = refs.filter((r) => !verified.has(r.p.id))
   const outside = refs.filter((r) => !selected.has(r.p.id))
-  const incomplete = refs.filter((r) => !r.authors.length || !r.year || !r.venue)
+  const incomplete = refs.filter((r) => !r.authors.length || !r.year || !hasSource(r))
   const repeated = new Set(
     [...catalog.keys].filter(([, list]) => list.length > 1).map(([key]) => key),
   )
@@ -166,6 +192,11 @@ export function analyze(w: Writing, catalog: Catalog) {
     repeated,
     usedIds,
   }
+}
+export function hasSource(r: Reference) {
+  if (r.kind === 'online' || r.kind === 'preprint') return !!(r.url || r.doi)
+  if (['book', 'thesis', 'report', 'dataset'].includes(r.kind)) return !!(r.publisher || r.venue)
+  return !!r.venue
 }
 export type Analysis = ReturnType<typeof analyze>
 export function citationText(token: Token, a: Analysis, style: Style) {

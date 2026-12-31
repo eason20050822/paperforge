@@ -20,11 +20,11 @@ import {
   Check,
 } from 'lucide-react'
 import { colors, type Paper, type Excerpt } from './model'
-import { openPDF } from './pdf'
+import { openPDF, readPage } from './pdf'
 import { getPDF } from './storage'
 import { download } from './export'
 import { Icon, type Notify } from './ui'
-import { fold, type Phrase } from './fulltext'
+import { occurrences, matchWindow, type Phrase } from './fulltext'
 import { useSnip } from './RegionTools'
 import { bounds } from './region'
 
@@ -96,7 +96,7 @@ function findQuote(layer: HTMLElement, quote: string) {
   return rectangles(range, layer)
 }
 
-function findBody(layer: HTMLElement, matches: Phrase[]) {
+function findBody(layer: HTMLElement, hit: Phrase) {
   let raw = ''
   const nodes: Array<{ node: Text; start: number }> = []
   for (const el of layer.querySelectorAll('span,br')) {
@@ -109,26 +109,27 @@ function findBody(layer: HTMLElement, matches: Phrase[]) {
     nodes.push({ node, start: raw.length })
     raw += node.data
   }
-  const offsets: number[] = []
-  const text = fold(raw, offsets)
-  return matches.flatMap(({ offset, text: term }) => {
-    const i = text.startsWith(term, offset) ? offset : text.indexOf(term)
-    if (i < 0) return []
-    const j = i + term.length - 1
-    const a = nodes.findLast((n) => n.start <= offsets[i]),
-      b = nodes.findLast((n) => n.start <= offsets[j])
-    if (!a || !b) return []
+  const win = matchWindow(raw, hit)
+  if (!win) return
+  function areas(first: number, last: number) {
+    const a = nodes.findLast((n) => n.start <= first)
+    const b = nodes.findLast((n) => n.start < last)
+    if (!a || !b || first >= last) return []
     const range = document.createRange()
-    range.setStart(a.node, offsets[i] - a.start)
-    range.setEnd(
-      b.node,
-      Math.min(
-        b.node.length,
-        offsets[j] - b.start + (raw.codePointAt(offsets[j])! > 65535 ? 2 : 1),
-      ),
-    )
+    range.setStart(a.node, Math.min(a.node.length, first - a.start))
+    range.setEnd(b.node, Math.min(b.node.length, last - b.start))
     return rectangles(range, layer)
-  })
+  }
+  const sentence = areas(win.start, win.until)
+  const term = areas(win.begin, win.end)
+  return {
+    sentence,
+    text: win.sentence,
+    parts: [
+      ...sentence.map((rect) => ({ rect, kind: 'body-sentence' })),
+      ...term.map((rect) => ({ rect, kind: 'body-highlight' })),
+    ],
+  }
 }
 const noQuotes: Excerpt[] = []
 const Page = memo(function Page({
@@ -136,14 +137,14 @@ const Page = memo(function Page({
   n,
   width,
   quotes,
-  matches,
+  match,
   thumb = false,
 }: {
   doc: Doc
   n: number
   width: number
   quotes: Excerpt[]
-  matches?: Phrase[]
+  match?: Phrase
   thumb?: boolean
 }) {
   const elem = useRef<HTMLDivElement>(null)
@@ -245,12 +246,12 @@ const Page = memo(function Page({
                 />
               ))}
           {painted > 0 &&
-            matches &&
+            match &&
             layer.current &&
-            findBody(layer.current, matches).map(([x, y, w, h], i) => (
+            findBody(layer.current, match)?.parts.map(({ rect: [x, y, w, h], kind }, i) => (
               <div
                 key={'hit-' + i}
-                className="body-highlight"
+                className={kind}
                 style={{ left: x + '%', top: y + '%', width: w + '%', height: h + '%' }}
               />
             ))}
@@ -375,6 +376,45 @@ export function PdfView({
   const [palette, setPalette] = useState(false)
   const [dismissed, dismiss] = useState<Nav | null>(null)
   const search = nav?.matches && nav !== dismissed ? nav : null
+  const [localMatches, expanded] = useState<{ nav: Nav; list: Phrase[]; index: number }>()
+  const inPage = search && localMatches?.nav === search ? localMatches : undefined
+  const which = inPage?.index || 0
+  const chosen = inPage?.list[which] || search?.matches?.[0]
+  useEffect(() => {
+    if (!search?.matches || !doc) return
+    let alive = true
+    const currentHits = search.matches
+    void readPage(doc, search.n)
+      .then((raw) => {
+        if (!alive) return
+        const list = occurrences(raw, currentHits)
+        if (list.length) expanded({ nav: search, list, index: 0 })
+      })
+      .catch(() => {
+        /* The original worker hit can still be shown. */
+      })
+    return () => {
+      alive = false
+    }
+  }, [doc, search])
+  function stepMatch(delta: number) {
+    if (!inPage) return
+    const count = inPage.list.length
+    expanded({ ...inPage, index: (which + delta + count) % count })
+  }
+  function captureSentence() {
+    if (!search || !chosen) return
+    const sheet = scroller.current?.children[search.n - 1]
+    const layer = sheet?.querySelector<HTMLElement>('.textLayer')
+    const found = layer && findBody(layer, chosen)
+    if (!found?.sentence.length) {
+      jump(search.n, undefined, true)
+      notify('已定位到命中页，待原文渲染后再摘录。')
+      return
+    }
+    add({ id: crypto.randomUUID(), color, page: search.n, text: found.text, rects: found.sentence })
+    dismiss(search)
+  }
   const [clip, setClip] = useState<{
     text: string
     n: number
@@ -484,7 +524,7 @@ export function PdfView({
   }, [width, doc])
   useEffect(() => {
     if (doc && base) jump(nav?.n || first.current, nav?.excerpt, !!nav?.matches)
-  }, [doc, nav, !!base])
+  }, [doc, nav, !!base, which])
   function onScroll() {
     const el = scroller.current!
     const reference = el.scrollTop + el.clientHeight * 0.32
@@ -731,7 +771,7 @@ export function PdfView({
               n={i + 1}
               width={width}
               quotes={pageExcerpts.get(i + 1) || noQuotes}
-              matches={search?.n === i + 1 ? search.matches : undefined}
+              match={search?.n === i + 1 ? chosen : undefined}
             />
           ))}
       </div>
@@ -740,6 +780,23 @@ export function PdfView({
       {search && !snip.active && (
         <div className="match-location">
           <button onClick={() => jump(search.n, undefined, true)}>正文命中 · p.{search.n}</button>
+          {inPage && inPage.list.length > 1 && (
+            <div className="match-step">
+              <Icon label="本页上一处" onClick={() => stepMatch(-1)}>
+                <ChevronLeft />
+              </Icon>
+              <span>
+                {which + 1} / {inPage.list.length}
+              </span>
+              <Icon label="本页下一处" onClick={() => stepMatch(1)}>
+                <ChevronRight />
+              </Icon>
+            </div>
+          )}
+          <button className="take-sentence" onClick={captureSentence}>
+            <Quote size={13} />
+            摘录本句
+          </button>
           <Icon label="关闭正文高亮" onClick={() => dismiss(search)}>
             <X />
           </Icon>

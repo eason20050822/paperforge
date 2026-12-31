@@ -1,7 +1,14 @@
 import { useRef } from 'react'
 import { BookOpenCheck, ChevronRight, Copy, Download } from 'lucide-react'
 import { type Style, type Reference, numeric } from './references'
-import { type Analysis, type Located, type Writing, citationText, renderBody } from './writing'
+import {
+  type Analysis,
+  type Located,
+  type Writing,
+  citationText,
+  renderBody,
+  hasSource,
+} from './writing'
 import { Icon } from './ui'
 import { copyText, download } from './export'
 
@@ -204,7 +211,7 @@ export function Diagnostics({
         <button key={'incomplete-' + r.p.id} onClick={() => edit(r)}>
           <span>
             缺少
-            {[!r.authors.length && '作者', !r.year && '年份', !r.venue && '出处']
+            {[!r.authors.length && '作者', !r.year && '年份', !hasSource(r) && '出处或网址']
               .filter(Boolean)
               .join('、')}
           </span>

@@ -1,5 +1,6 @@
 import { dateText, fields, keys, startOfWeek, value, type Column, type Paper } from './model'
 import { imageData } from './region'
+import { documentedPairs } from './comparison'
 import { strToU8, zipSync } from 'fflate'
 
 export function mdCell(s: string) {
@@ -63,7 +64,8 @@ const warning = (ps: Paper[]) =>
   ps.some((p) => p.sample)
     ? '> 标有「示例研究」的文献和数据为虚构练习材料，请勿用于正式引用。\n'
     : ''
-export function note(p: Paper, images = new Map<string, string>()) {
+export function note(p: Paper, images = new Map<string, string>(), library: Paper[] = [p]) {
+  const pairs = documentedPairs(library, p.id)
   return [
     '# ' + mdCell(p.title),
     '',
@@ -96,6 +98,30 @@ export function note(p: Paper, images = new Map<string, string>()) {
           ]
         : ['> ' + e.text.replace(/\n/g, '\n> ') + '  (p.' + e.page + ')', ''],
     ),
+    ...(pairs.length
+      ? [
+          '## 双篇对照',
+          '',
+          ...pairs.flatMap(({ kind, source, target, note: n }) => [
+            '### ' +
+              kind +
+              ' · ' +
+              mdCell(source.title) +
+              ' (p.' +
+              n.sourcePage +
+              ') ' +
+              (kind === '对比' ? '↔' : '→') +
+              ' ' +
+              mdCell(target.title) +
+              ' (p.' +
+              n.targetPage +
+              ')',
+            '',
+            n.note,
+            '',
+          ]),
+        ]
+      : []),
     '## BibTeX',
     '',
     '```bibtex',
@@ -104,7 +130,7 @@ export function note(p: Paper, images = new Map<string, string>()) {
     '',
   ].join('\n')
 }
-export async function noteFile(p: Paper, pack = false) {
+export async function noteFile(p: Paper, pack = false, library: Paper[] = [p]) {
   const images = new Map<string, string>()
   const files: Record<string, Uint8Array> = {}
   for (const [i, e] of p.excerpts.entries())
@@ -113,13 +139,13 @@ export async function noteFile(p: Paper, pack = false) {
       if (pack) files[path] = new Uint8Array(await e.region.png.arrayBuffer())
       images.set(e.id, pack ? path : await imageData(e.region.png))
     }
-  const md = note(p, images)
+  const md = note(p, images, library)
   if (!pack) return new Blob([md], { type: 'text/markdown;charset=utf-8' })
   files['notes.md'] = strToU8(md)
   return new Blob([zipSync(files, { level: 0 }).slice()], { type: 'application/zip' })
 }
-export async function exportNote(p: Paper, pack = false) {
-  download(p.title.slice(0, 100) + (pack ? '.zip' : '.md'), await noteFile(p, pack))
+export async function exportNote(p: Paper, pack = false, library: Paper[] = [p]) {
+  download(p.title.slice(0, 100) + (pack ? '.zip' : '.md'), await noteFile(p, pack, library))
 }
 export function review(ps: Paper[], group: 'tag' | 'year') {
   const buckets = new Map<string, Paper[]>()
