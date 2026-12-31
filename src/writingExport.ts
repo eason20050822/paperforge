@@ -112,13 +112,16 @@ export function relatedLatex(w: Writing, a: Analysis) {
       return '\\cite{' + t.cites.map((i) => i.key).join(',') + '}'
     const parts = t.cites.map((c) => {
       const row = a.byKey.get(c.key)!
-      if (isNum)
-        return '\\cite{' + c.key + '}' + (c.locator ? ' (' + escapeText(c.locator) + ')' : '')
+      // Keep short page locators with their citation even at the line margin.
+      // Escape user input first, then insert only known TeX nonbreaking spaces.
+      const page = escapeText(c.locator).replace(/^(pp?\.)\s+(?=\d)/i, '$1~')
+      if (isNum) return '\\cite{' + c.key + '}' + (page ? '~(' + page + ')' : '')
       return (
         '\\hyperlink{ref.' +
         row.number +
         '}{' +
-        escapeText(row.label + (c.locator ? ', ' + c.locator : '')) +
+        escapeText(row.label) +
+        (page ? ',~' + page : '') +
         '}'
       )
     })

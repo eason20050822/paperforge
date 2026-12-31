@@ -47,7 +47,7 @@ test('独立 ZIP 解压后仅凭 HTML 断网完成四阶段工作流', async ({ 
   const dl = page.waitForEvent('download')
   await button(page, 'LaTeX + BibTeX').click()
   const project = unzipSync(await readFile(await (await dl).path()))
-  expect(strFromU8(project['related_work.tex'])).toContain('\\cite{demotrusted}')
+  expect(strFromU8(project['related_work.tex'])).toContain('\\cite{demotrusted}~(p.~2)')
   const b = await exportJSON(page)
   expect(b.version).toBe(3)
   expect(b.entries[0].paper.excerpts[0].region.png).toMatch(/^data:image\/png;base64,/)

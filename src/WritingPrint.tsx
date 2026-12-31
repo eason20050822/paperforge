@@ -36,7 +36,11 @@ export function WritingPrint({
             {renderBody(
               s,
               (v) => v,
-              (t) => citationText(t, a, w.style),
+              (t) =>
+                citationText(t, a, w.style).replace(
+                  /([,\]]) (\(?pp?\.) (?=\d)/gi,
+                  '$1\u00a0$2\u00a0',
+                ),
             )}
           </p>
         </section>

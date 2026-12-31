@@ -32,6 +32,10 @@
 
 原 v1 和 v2 的测试文件保留。新版浏览器用例会记录脚本异常、控制台错误和预期以外的网络请求，测试与日常文献库隔离。模型和题录接口沿用独立的本地模拟测试。
 
+## 写作与排版范例
+
+在单文件版断网打开六篇教学文献，按[原稿](example/source.md)录入三个小节。重开写作台后导出 [Markdown](example/related_work.md) 和 [TeX 工程](example/related_work.zip)，本机编译得到[一页 A4 样张](example/related_work.pdf)。正文有六个跳转链接。引用页码依次为 TailLink 第 3 页、TrustED 第 3 页、DomainKG 第 2 页、GraphCheck 第 2 页、Beyond Accuracy 第 3 页、CalibRAG 第 2 页。所有数据仅供教学。
+
 ## 升级和存储
 
 - 迁移测试用旧版先写入手工笔记，在 v2 另建关系，再在同一浏览器、同一路径换成 v3。比对升级前后的完整文献记录，检索旧原文并补入示例，验证原卡片仍在。

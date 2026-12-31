@@ -250,6 +250,20 @@ describe('离线参考文献格式化', () => {
   })
 })
 describe('写作台 · 解析、核对与导出', () => {
+  it('排版时将页码与引用保持在一起，不改写 Markdown 和编辑内容', () => {
+    const text = '首条 [@xu_2023, p. 4]。另一条 \\cite[pp. 45–46]{smith:2024}。'
+    for (const style of ['gb', 'ieee', 'acl', 'apa'] as const) {
+      const w = section(text, style)
+      const a = analyze(w, cat)
+      const latex = relatedLatex(w, a)
+      expect(latex).toContain(
+        style === 'gb' || style === 'ieee' ? '\\cite{xu_2023}~(p.~4)' : ',~p.~4',
+      )
+      expect(latex).toContain('pp.~45–46')
+      expect(relatedMarkdown(w, a)).toContain('pp. 45–46')
+      expect(w.sections[0].text).toEqual(text)
+    }
+  })
   it('精准修复组合引用，只替换失败键，保留页码、代码和引用语法', () => {
     const s = '补充😀[ @cn, p. 4; @ old , pp. 9–13, @en]。\\cite[p. 7]{ cn, old, en }。\\cite{}'
     const tokens = tokenize(s)
