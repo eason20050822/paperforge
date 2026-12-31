@@ -1,5 +1,6 @@
 import { openDB, type DBSchema } from 'idb'
 import examples from './examples.json'
+import { validRegion, serializable, hydrateImages } from './region'
 import { decode, exampleBlob, openPDF, readPage } from './pdf'
 import {
   columns,
@@ -139,6 +140,13 @@ export async function loadLibrary() {
       if (!item) continue
       cached = JSON.parse(item)
       if (!cached || cached.id !== p.id) continue
+      // The short-lived JSON journal only contains the editable figure metadata.
+      // Reattach immutable image bytes from the last committed IndexedDB record.
+      for (const e of cached.excerpts)
+        if (e.region) {
+          const saved = p.excerpts.find((other) => other.id === e.id)
+          if (saved?.region) e.region.png = saved.region.png
+        }
       validate(cached)
     } catch {
       continue
@@ -192,11 +200,13 @@ export interface Preferences {
   plan: string
 }
 export async function backup(ps: Paper[], preferences: Preferences) {
+  // Keep the old envelope for libraries that have no authored v3 data.
+  const version = ps.some((p) => p.excerpts.some((e) => e.region && !e.region.example)) ? 3 : 2
   const positions = Object.fromEntries(
     ps.map((p) => [p.id, Number(localStorage.getItem('page-' + p.id)) || 1]),
   )
   const parts: BlobPart[] = [
-    '{"format":"PaperForge","version":2,"preferences":',
+    '{"format":"PaperForge","version":' + version + ',"preferences":',
     JSON.stringify(preferences),
     ',"positions":',
     JSON.stringify(positions),
@@ -207,7 +217,7 @@ export async function backup(ps: Paper[], preferences: Preferences) {
     parts.push(
       new Blob([
         '{"paper":',
-        JSON.stringify(p),
+        JSON.stringify(await serializable(p)),
         ',"pdf":',
         p.pages ? '"' + (await base64(await getPDF(p.id))) + '"' : 'null',
         '}',
@@ -263,10 +273,12 @@ export function validate(p: Paper) {
     p.extra &&
     Object.values(p.extra).every((v) => typeof v === 'string') &&
     Array.isArray(p.excerpts) &&
+    new Set(p.excerpts.map((e) => e.id)).size === p.excerpts.length &&
     p.excerpts.every(
       (e) =>
         typeof e.id === 'string' &&
         typeof e.text === 'string' &&
+        (e.region === undefined || validRegion(e.region)) &&
         colors.includes(e.color) &&
         Number.isInteger(e.page) &&
         e.page >= 1 &&
@@ -281,7 +293,7 @@ export async function importBackup(file: File) {
   const data = JSON.parse(await file.text())
   if (
     data.format !== 'PaperForge' ||
-    ![1, 2].includes(data.version) ||
+    ![1, 2, 3].includes(data.version) ||
     !Array.isArray(data.entries)
   )
     throw Error('无法识别的备份文件')
@@ -289,11 +301,12 @@ export async function importBackup(file: File) {
   const ids = new Set<string>()
   for (const item of data.entries) {
     const p: Paper = item.paper
+    await hydrateImages(p)
     validate(p)
     if (ids.has(p.id)) throw Error('备份含重复记录')
     ids.add(p.id)
     if (!p.pages) {
-      if (data.version !== 2 || item.pdf !== null || p.size || p.excerpts.length)
+      if (data.version < 2 || item.pdf !== null || p.size || p.excerpts.length)
         throw Error('题录附件不一致')
       entries.push({ p, pdf: null })
       continue

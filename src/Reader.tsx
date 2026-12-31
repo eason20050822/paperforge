@@ -32,7 +32,8 @@ import {
   type Hit,
   type Paper,
 } from './model'
-import { download, note } from './export'
+import { download, exportNote } from './export'
+import { RegionCard } from './RegionTools'
 import { splitConcepts } from './graph'
 import { AssistBar, Suggestion } from './AssistPanel'
 import type { AssistConfig } from './assist'
@@ -352,6 +353,10 @@ export function Reader({
             })
             filterBy('')
             switchTo('clips')
+            if (e.region) {
+              if (focus) toggleFocus()
+              setMobile(true)
+            }
             notify('已摘录到笔记 · p.' + e.page)
           }}
         />
@@ -369,7 +374,7 @@ export function Reader({
           <Icon
             label="导出单篇 Markdown"
             className="ml-auto"
-            onClick={() => download(p.title.slice(0, 100) + '.md', note(p))}
+            onClick={() => exportNote(p).catch(() => notify('导出失败，请检查可用内存。'))}
           >
             <Download />
           </Icon>
@@ -388,6 +393,16 @@ export function Reader({
                   <BookOpenText />
                   补全题录
                 </button>
+                {p.excerpts.some((e) => e.region) && (
+                  <button
+                    onClick={() =>
+                      exportNote(p, true).catch(() => notify('打包失败，请检查可用内存。'))
+                    }
+                  >
+                    <Download />
+                    笔记与图片 ZIP
+                  </button>
+                )}
                 {p.pages > 0 && (
                   <>
                     <button onClick={() => setModal('front')}>
@@ -509,9 +524,25 @@ export function Reader({
                         <Trash2 />
                       </Icon>
                     </div>
-                    <p>
-                      <Mark text={e.text} q={hit?.field === 'excerpt-' + e.id ? word : ''} />
-                    </p>
+                    {e.region ? (
+                      <RegionCard
+                        e={e}
+                        query={hit?.field === 'excerpt-' + e.id ? word : ''}
+                        jump={() => {
+                          setMobile(false)
+                          setNav({ n: e.page, at: Date.now(), excerpt: e.id })
+                        }}
+                        update={(item) =>
+                          patch(p, {
+                            excerpts: p.excerpts.map((old) => (old.id === item.id ? item : old)),
+                          })
+                        }
+                      />
+                    ) : (
+                      <p>
+                        <Mark text={e.text} q={hit?.field === 'excerpt-' + e.id ? word : ''} />
+                      </p>
+                    )}
                   </article>
                 ))}
             </div>

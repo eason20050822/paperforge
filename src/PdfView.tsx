@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
 import {
   ChevronLeft,
@@ -25,6 +25,8 @@ import { getPDF } from './storage'
 import { download } from './export'
 import { Icon, type Notify } from './ui'
 import { fold, type Phrase } from './fulltext'
+import { useSnip } from './RegionTools'
+import { bounds } from './region'
 
 type Doc = PDFDocumentProxy
 export type Nav = { n: number; at: number; excerpt?: string; matches?: Phrase[] }
@@ -128,7 +130,8 @@ function findBody(layer: HTMLElement, matches: Phrase[]) {
     return rectangles(range, layer)
   })
 }
-function Page({
+const noQuotes: Excerpt[] = []
+const Page = memo(function Page({
   doc,
   n,
   width,
@@ -212,22 +215,35 @@ function Page({
           {!thumb && <div lang="en" ref={layer} className="textLayer" />}
           {painted > 0 &&
             layer.current &&
-            quotes.flatMap((q) =>
-              (q.rects || findQuote(layer.current!, q.text)).map(([left, top, w, h], i) => (
+            quotes
+              .filter((q) => !q.region)
+              .flatMap((q) =>
+                (q.rects || findQuote(layer.current!, q.text)).map(([left, top, w, h], i) => (
+                  <div
+                    className="quote-highlight"
+                    data-quote={q.id}
+                    key={q.id + i}
+                    style={{
+                      left: left + '%',
+                      top: top + '%',
+                      width: w + '%',
+                      height: h + '%',
+                      background: q.color,
+                    }}
+                  />
+                )),
+              )}
+          {painted > 0 &&
+            quotes
+              .filter((q) => q.region)
+              .map((q) => (
                 <div
-                  className="quote-highlight"
+                  key={q.id}
+                  className="quote-highlight region-anchor"
                   data-quote={q.id}
-                  key={q.id + i}
-                  style={{
-                    left: left + '%',
-                    top: top + '%',
-                    width: w + '%',
-                    height: h + '%',
-                    background: q.color,
-                  }}
+                  style={{ ...bounds(q.region!.bbox), borderColor: q.color }}
                 />
-              )),
-            )}
+              ))}
           {painted > 0 &&
             matches &&
             layer.current &&
@@ -243,7 +259,7 @@ function Page({
       )}
     </div>
   )
-}
+})
 type Bookmark = { title: string; dest: string | unknown[] | null; items: Bookmark[] }
 function Directory({
   doc,
@@ -309,7 +325,7 @@ function Directory({
               className={'thumb ' + (i + 1 === n ? 'current' : '')}
               onClick={() => jump(i + 1)}
             >
-              <Page doc={doc} n={i + 1} width={112} thumb quotes={[]} />
+              <Page doc={doc} n={i + 1} width={112} thumb quotes={noQuotes} />
               {i + 1}
             </button>
           ))
@@ -366,6 +382,31 @@ export function PdfView({
   const first = useRef(page)
   const current = useRef(page)
   const keep = useRef(0)
+  const pageExcerpts = useMemo(() => {
+    const groups = new Map<number, Excerpt[]>()
+    for (const e of p.excerpts) {
+      if (!groups.has(e.page)) groups.set(e.page, [])
+      groups.get(e.page)!.push(e)
+    }
+    return groups
+  }, [p.excerpts])
+  const snip = useSnip({
+    doc,
+    add,
+    color,
+    notify,
+    prepare: (n) => {
+      setClip(undefined)
+      setPalette(false)
+      setDirectory(false)
+      if (n) {
+        current.current = n
+        setPage(n)
+        setEntry(String(n))
+        localStorage.setItem('page-' + p.id, String(n))
+      }
+    },
+  })
 
   useEffect(() => {
     let stopped = false,
@@ -502,6 +543,7 @@ export function PdfView({
   }
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
+      if (e.defaultPrevented) return
       if (
         document.querySelector('dialog[open]') ||
         /INPUT|TEXTAREA|SELECT/.test((e.target as Element)?.tagName)
@@ -596,6 +638,7 @@ export function PdfView({
           >
             {spread ? <File /> : <BookOpen />}
           </Icon>
+          {snip.controls}
           <Icon label="摘录高亮颜色" className="marker" onClick={() => setPalette(!palette)}>
             <Highlighter />
             <b style={{ background: color }} />
@@ -648,7 +691,8 @@ export function PdfView({
       )}
       {!doc && <div className="loading">{error || '正在打开 PDF…'}</div>}
       <div
-        className={'page-scroll ' + (spread ? 'spread' : '')}
+        className={'page-scroll ' + (spread ? 'spread' : '') + (snip.active ? ' snipping' : '')}
+        {...snip.handlers}
         style={spread ? { gridTemplateColumns: 'repeat(2, ' + width + 'px)' } : undefined}
         ref={scroller}
         onScroll={onScroll}
@@ -679,12 +723,14 @@ export function PdfView({
               key={i}
               n={i + 1}
               width={width}
-              quotes={p.excerpts.filter((e) => e.page === i + 1)}
+              quotes={pageExcerpts.get(i + 1) || noQuotes}
               matches={search?.n === i + 1 ? search.matches : undefined}
             />
           ))}
       </div>
-      {search && (
+      {snip.overlay}
+      {snip.hint}
+      {search && !snip.active && (
         <div className="match-location">
           <button onClick={() => jump(search.n, undefined, true)}>正文命中 · p.{search.n}</button>
           <Icon label="关闭正文高亮" onClick={() => dismiss(search)}>

@@ -1,4 +1,5 @@
 import { splitTerms, type Phrase } from './fulltext'
+import { excerptText, type Region } from './region'
 export const statuses = ['未读', '精读中', '已吃透'] as const
 export const fields = {
   question: '研究问题',
@@ -19,6 +20,7 @@ export interface Excerpt {
   text: string
   color: string
   rects?: number[][]
+  region?: Region
 }
 export const relations = ['承接', '对比', '改进'] as const
 export type Relation = (typeof relations)[number]
@@ -107,7 +109,7 @@ export function value(p: Paper, key: string): string {
     case 'rating':
       return p.rating ? p.rating + '/5' : ''
     case 'excerpts':
-      return p.excerpts.map((e) => 'p.' + e.page + ' ' + e.text).join('\n')
+      return p.excerpts.map((e) => 'p.' + e.page + ' ' + excerptText(e)).join('\n')
     default:
       return key.startsWith('extra-') ? p.extra[key] || '' : String(p[key as keyof Paper] ?? '')
   }
@@ -179,7 +181,7 @@ export class SearchIndex {
     const pairs = searchable
       .map((k) => [k, value(p, k)])
       .concat(
-        p.excerpts.map((e) => ['excerpt-' + e.id, e.text]),
+        p.excerpts.map((e) => ['excerpt-' + e.id, excerptText(e)]),
         Object.entries(p.extra),
       )
     const items = pairs.map(([key, text]) => ({ key, text, lower: text.toLowerCase() }))

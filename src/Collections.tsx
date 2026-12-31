@@ -76,6 +76,7 @@ function match(p: Paper, query: string) {
     p.data,
     p.limits,
     p.innovation,
+    value(p, 'excerpts'),
     ...Object.values(p.extra),
   ]
     .join(' ')

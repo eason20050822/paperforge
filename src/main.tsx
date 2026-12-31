@@ -145,6 +145,14 @@ function App() {
   }, [ready, papers, current?.id])
   const dark = prefs.theme === 'dark'
   const totalSize = papers.reduce((s, p) => s + p.size, 0)
+  const pictureBytes = useMemo(
+    () =>
+      papers.reduce(
+        (sum, p) => sum + p.excerpts.reduce((n, e) => n + (e.region?.png.size || 0), 0),
+        0,
+      ),
+    [papers],
+  )
   function setPrefs(changes: Partial<Preferences>) {
     setSettings((old) => ({ ...old, ...changes }))
   }
@@ -482,7 +490,7 @@ function App() {
           <button className="storage-btn" onClick={() => setModal('settings')}>
             <Database size={18} />
             <span>
-              数据与备份<small>本地存储 · {sizeText(totalSize)}</small>
+              数据与备份<small>本地附件 · {sizeText(totalSize + pictureBytes)}</small>
             </span>
             <ChevronRight className="ml-auto" size={15} />
           </button>
@@ -603,7 +611,8 @@ function App() {
                 <div>
                   <h3>本地文献库</h3>
                   <p>
-                    {papers.length} 篇文献 · PDF 共 {sizeText(totalSize)}
+                    {papers.length} 篇文献 · PDF {sizeText(totalSize)}
+                    {pictureBytes > 0 ? ' · 截图 ' + sizeText(pictureBytes) : ''}
                   </p>
                 </div>
               </div>

@@ -11,6 +11,7 @@ import {
 import { dateText, fields, keys, startOfWeek, value, type Paper, type Column } from './model'
 import { copyText, download, review, weekly } from './export'
 import { Head, Picker, type Shared } from './Collections'
+import { RegionImage } from './RegionTools'
 
 const num = (i: number) => String(i + 1).padStart(2, '0')
 // Bound individual print blocks even for pasted pages of text or unbroken strings.
@@ -163,12 +164,23 @@ export function PrintReport({ ps, cols }: { ps: Paper[]; cols: Column[] }) {
               )),
             )}
           {p.excerpts.flatMap((e) =>
-            parts(e.text).map((s, r) => (
-              <div className="print-card quote-card" key={e.id + r}>
+            parts(
+              e.region
+                ? [e.text, e.region.memo].filter(Boolean).join('\n') || e.region.kind
+                : e.text,
+              e.region ? 230 : 440,
+            ).map((s, r) => (
+              <div
+                className={'print-card quote-card' + (e.region ? ' print-figure' : '')}
+                key={e.id + r}
+              >
                 <h3>
-                  原文摘录 · p.{e.page}
+                  {e.region?.kind || '原文摘录'} · p.{e.page}
                   {r ? '（续）' : ''}
                 </h3>
+                {r === 0 && e.region && (
+                  <RegionImage region={e.region} alt={e.text || e.region.kind} />
+                )}
                 <div>{s}</div>
               </div>
             )),

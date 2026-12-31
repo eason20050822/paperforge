@@ -1,4 +1,6 @@
 import { dateText, fields, keys, startOfWeek, value, type Column, type Paper } from './model'
+import { imageData } from './region'
+import { strToU8, zipSync } from 'fflate'
 
 export function mdCell(s: string) {
   return s
@@ -61,7 +63,7 @@ const warning = (ps: Paper[]) =>
   ps.some((p) => p.sample)
     ? '> 标有「示例研究」的文献和数据为虚构练习材料，请勿用于正式引用。\n'
     : ''
-export function note(p: Paper) {
+export function note(p: Paper, images = new Map<string, string>()) {
   return [
     '# ' + mdCell(p.title),
     '',
@@ -82,10 +84,18 @@ export function note(p: Paper) {
       .flatMap((k) => ['## ' + fields[k], '', p[k] || '待补充', '']),
     '## 原文摘录',
     '',
-    ...p.excerpts.flatMap((e) => [
-      '> ' + e.text.replace(/\n/g, '\n> ') + '  (p.' + e.page + ')',
-      '',
-    ]),
+    ...p.excerpts.flatMap((e) =>
+      e.region
+        ? [
+            '### ' + e.region.kind + ' · p.' + e.page,
+            '',
+            '![图表摘录 p.' + e.page + '](' + images.get(e.id) + ')',
+            '',
+            ...(e.text ? [e.text, ''] : []),
+            ...(e.region.memo ? ['```text', e.region.memo.replace(/```/g, '`` `'), '```', ''] : []),
+          ]
+        : ['> ' + e.text.replace(/\n/g, '\n> ') + '  (p.' + e.page + ')', ''],
+    ),
     '## BibTeX',
     '',
     '```bibtex',
@@ -93,6 +103,23 @@ export function note(p: Paper) {
     '```',
     '',
   ].join('\n')
+}
+export async function noteFile(p: Paper, pack = false) {
+  const images = new Map<string, string>()
+  const files: Record<string, Uint8Array> = {}
+  for (const [i, e] of p.excerpts.entries())
+    if (e.region) {
+      const path = 'images/figure-' + (i + 1) + '-p' + e.page + '.png'
+      if (pack) files[path] = new Uint8Array(await e.region.png.arrayBuffer())
+      images.set(e.id, pack ? path : await imageData(e.region.png))
+    }
+  const md = note(p, images)
+  if (!pack) return new Blob([md], { type: 'text/markdown;charset=utf-8' })
+  files['notes.md'] = strToU8(md)
+  return new Blob([zipSync(files, { level: 0 }).slice()], { type: 'application/zip' })
+}
+export async function exportNote(p: Paper, pack = false) {
+  download(p.title.slice(0, 100) + (pack ? '.zip' : '.md'), await noteFile(p, pack))
 }
 export function review(ps: Paper[], group: 'tag' | 'year') {
   const buckets = new Map<string, Paper[]>()
