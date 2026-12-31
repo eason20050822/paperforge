@@ -19,7 +19,18 @@ export interface Excerpt {
   color: string
   rects?: number[][]
 }
+export const relations = ['承接', '对比', '改进'] as const
+export type Relation = (typeof relations)[number]
+export type PaperEdge = { target: string; kind: Relation }
+export type Draft = { values: Notes; originals: Partial<Notes>; model: string; pages: number }
 export interface Paper extends Notes {
+  abstract?: string
+  doi?: string
+  arxiv?: string
+  topics?: string[]
+  datasets?: string[]
+  edges?: PaperEdge[]
+  draft?: Draft
   id: string
   title: string
   authors: string
@@ -60,51 +71,7 @@ export function makeBib(p: Pick<Paper, 'title' | 'authors' | 'year' | 'venue' | 
   ].join('\n')
 }
 
-// Scan balanced delimiters rather than dropping nested braces around names and acronyms.
-export function parseBib(text: string) {
-  const start = /@\w+\s*[({][^,]+,/i.exec(text)
-  if (!start) throw new Error('未找到有效的 BibTeX 条目')
-  const values: Record<string, string> = Object.create(null)
-  let i = start.index + start[0].length
-  while (i < text.length) {
-    const m = /^[\s,]*([a-z][\w-]*)\s*=\s*/i.exec(text.slice(i))
-    if (!m) break
-    i += m[0].length
-    const open = text[i],
-      close = open === '{' ? '}' : open === '"' ? '"' : ''
-    if (close) i++
-    const from = i
-    let depth = 0
-    while (i < text.length) {
-      const c = text[i]
-      if (c === '\\') {
-        i += 2
-        continue
-      }
-      if (!depth && (close ? c === close : ',})'.includes(c))) break
-      if (c === '{') depth++
-      if (c === '}') depth--
-      i++
-    }
-    if (close && text[i] !== close) throw new Error('BibTeX 括号或引号未闭合')
-    values[m[1].toLowerCase()] = text
-      .slice(from, i)
-      .replace(/[{}]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-    if (close) i++
-  }
-  if (!values.title) throw new Error('BibTeX 缺少标题')
-  return {
-    title: values.title,
-    authors: (values.author || '')
-      .split(/\s+and\s+/i)
-      .map((a) => a.replace(/^([^,]+),\s*(.+)$/, '$2 $1'))
-      .join(', '),
-    year: values.year || '',
-    venue: values.booktitle || values.journal || values.publisher || values.note || '',
-  }
-}
+export { parseBib } from './bib'
 
 export const columns: Record<string, string> = {
   source: '年份 / 出处',
@@ -120,6 +87,11 @@ export const columns: Record<string, string> = {
   rating: '评分',
   excerpts: '原文摘录',
   bibtex: 'BibTeX',
+  abstract: '摘要',
+  doi: 'DOI',
+  arxiv: 'arXiv',
+  topics: '研究主题',
+  datasets: '数据集名称',
 }
 export const defaults = Object.keys(columns).slice(0, 6)
 export type Column = { key: string; label: string }
@@ -175,7 +147,19 @@ export function highlightParts(s: string, q: string) {
   const words = terms(q).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   return words.length ? s.split(new RegExp('(' + words.join('|') + ')', 'ig')) : [s]
 }
-const searchable = ['title', 'authors', 'tags', 'source', 'status', ...keys]
+const searchable = [
+  'title',
+  'authors',
+  'tags',
+  'source',
+  'status',
+  'abstract',
+  'doi',
+  'arxiv',
+  'topics',
+  'datasets',
+  ...keys,
+]
 export class SearchIndex {
   private records = new Map<
     string,

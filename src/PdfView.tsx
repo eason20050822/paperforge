@@ -8,6 +8,8 @@ import {
   Maximize,
   Minimize,
   PanelLeft,
+  BookOpen,
+  File,
   ScanLine,
   Highlighter,
   Download,
@@ -296,6 +298,7 @@ export function PdfView({
   )
   const [entry, setEntry] = useState(String(page))
   const [directory, setDirectory] = useState(false)
+  const [spread, setSpread] = useState(false)
   const [zoom, setZoom] = useState(100)
   const [base, setBase] = useState(0)
   const [color, setColor] = useState(colors[0])
@@ -309,7 +312,8 @@ export function PdfView({
   }>()
   const scroller = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)
-  const width = Math.round((base * zoom) / 100)
+  const width = Math.max(0, Math.round(((spread ? (base - 12) / 2 : base) * zoom) / 100))
+  const step = spread ? 2 : 1
   const first = useRef(page)
   const current = useRef(page)
   const keep = useRef(0)
@@ -348,6 +352,9 @@ export function PdfView({
     const sheet = el.children[target - 1] as HTMLElement | undefined
     if (!sheet) return
     el.scrollTop = sheet.offsetTop - 20
+    if (spread && sheet.offsetLeft + sheet.offsetWidth > el.clientWidth)
+      el.scrollLeft = sheet.offsetLeft - 6
+    else if (spread) el.scrollLeft = 0
     setPage(target)
     setEntry(String(target))
     current.current = target
@@ -390,6 +397,14 @@ export function PdfView({
       if ((el.children[mid] as HTMLElement).offsetTop <= reference) lo = mid
       else hi = mid - 1
     }
+    if (spread) {
+      lo -= lo % 2
+      const last = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+      if (last && el.scrollHeight > el.clientHeight)
+        lo = 2 * Math.floor((el.children.length - 1) / 2)
+      if (el.scrollHeight <= el.clientHeight || Math.floor((current.current - 1) / 2) === lo / 2)
+        lo = current.current - 1
+    }
     const sheet = el.children[lo] as HTMLElement
     keep.current = (el.scrollTop - sheet.offsetTop + 20) / sheet.offsetHeight
     if (current.current !== lo + 1) {
@@ -424,7 +439,10 @@ export function PdfView({
       text,
       n: Number(layer.parentElement!.dataset.page),
       rects,
-      x: Math.max(8, Math.min(bounds.width - 186, (rect.left + rect.right) / 2 - bounds.left - 86)),
+      x: Math.max(
+        8,
+        Math.min(bounds.width - 283, (rect.left + rect.right) / 2 - bounds.left - 137),
+      ),
       y:
         rect.top - bounds.top > 110
           ? rect.top - bounds.top - 49
@@ -444,7 +462,7 @@ export function PdfView({
         if (focus) toggleFocus()
       }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
-        jump(current.current + (e.key === 'ArrowRight' ? 1 : -1))
+        jump(current.current + (e.key === 'ArrowRight' ? step : -step))
     }
     const cleared = () => {
       if (window.getSelection()?.isCollapsed) setClip(undefined)
@@ -468,7 +486,7 @@ export function PdfView({
             <PanelLeft />
           </Icon>
           <i className="sep" />
-          <Icon label="上一页" disabled={page <= 1} onClick={() => jump(page - 1)}>
+          <Icon label="上一页" disabled={page <= step} onClick={() => jump(page - step)}>
             <ChevronLeft />
           </Icon>
           <input
@@ -484,7 +502,11 @@ export function PdfView({
             onBlur={() => jump(Number(entry) || page)}
           />
           <span className="page-count">/ &nbsp;{p.pages}</span>
-          <Icon label="下一页" disabled={page >= p.pages} onClick={() => jump(page + 1)}>
+          <Icon
+            label="下一页"
+            disabled={Math.ceil(page / step) >= Math.ceil(p.pages / step)}
+            onClick={() => jump(page + step)}
+          >
             <ChevronRight />
           </Icon>
         </div>
@@ -498,11 +520,31 @@ export function PdfView({
           <Icon label="放大" disabled={zoom >= 300} onClick={() => setZoom(zoom + 10)}>
             <Plus />
           </Icon>
-          <Icon label="适应页宽" className="wide-tool" onClick={() => setZoom(100)}>
+          <Icon
+            label="适应页宽"
+            className="fit-width"
+            onClick={() => {
+              setSpread(false)
+              setZoom(100)
+              setClip(undefined)
+            }}
+          >
             <ScanLine />
           </Icon>
         </div>
         <div className="tool-group">
+          <Icon
+            label={spread ? '单页阅读' : '双页阅读'}
+            aria-pressed={spread}
+            className={spread ? 'active' : ''}
+            onClick={() => {
+              setSpread(!spread)
+              setZoom(100)
+              setClip(undefined)
+            }}
+          >
+            {spread ? <File /> : <BookOpen />}
+          </Icon>
           <Icon label="摘录高亮颜色" className="marker" onClick={() => setPalette(!palette)}>
             <Highlighter />
             <b style={{ background: color }} />
@@ -555,10 +597,22 @@ export function PdfView({
       )}
       {!doc && <div className="loading">{error || '正在打开 PDF…'}</div>}
       <div
-        className="page-scroll"
+        className={'page-scroll ' + (spread ? 'spread' : '')}
+        style={spread ? { gridTemplateColumns: 'repeat(2, ' + width + 'px)' } : undefined}
         ref={scroller}
         onScroll={onScroll}
-        onPointerDown={() => {
+        onPointerDown={(e) => {
+          if (spread) {
+            const id = Number(
+              (e.target as HTMLElement).closest<HTMLElement>('.paper-page')?.dataset.page,
+            )
+            if (id) {
+              current.current = id
+              setPage(id)
+              setEntry(String(id))
+              localStorage.setItem('page-' + p.id, String(id))
+            }
+          }
           setPalette(false)
           setDirectory(false)
         }}
@@ -584,6 +638,18 @@ export function PdfView({
           style={{ top: clip.y, left: clip.x }}
           onPointerDown={(e) => e.preventDefault()}
         >
+          <div className="quick-colors">
+            {colors.map((c, i) => (
+              <button
+                key={c}
+                aria-label={'选用' + ['黄色', '绿色', '蓝色', '粉色'][i]}
+                style={{ background: c }}
+                onClick={() => setColor(c)}
+              >
+                {c === color && <Check size={13} />}
+              </button>
+            ))}
+          </div>
           <button
             onClick={() => {
               add({

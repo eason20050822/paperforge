@@ -21,6 +21,25 @@ try {
   })
   await mkdir('docs/assets', { recursive: true })
   await page.screenshot({ path: 'docs/assets/studio.png', animations: 'disabled' })
+  const choose = (name) => page.getByRole('button', { name, exact: true }).click()
+  await choose('双页阅读')
+  await page
+    .locator('.paper-page[data-page="1"][data-rendered=yes] .quote-highlight')
+    .first()
+    .waitFor()
+  await page
+    .locator('.paper-page[data-page="2"][data-rendered=yes] .textLayer span')
+    .first()
+    .waitFor()
+  await page.mouse.move(0, 0)
+  await page.screenshot({ path: 'docs/assets/spread.png', animations: 'disabled' })
+  await choose('关系图谱')
+  await page.locator('.network .vertex.paper').first().waitFor()
+  await page.mouse.move(0, 0)
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  await page.screenshot({ path: 'docs/assets/graph.png', animations: 'disabled' })
 } finally {
   await browser.close()
 }

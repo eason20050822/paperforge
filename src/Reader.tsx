@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import {
   fields,
+  colors,
   keys,
   makeBib,
   parseBib,
@@ -32,6 +33,10 @@ import {
   type Paper,
 } from './model'
 import { download, note } from './export'
+import { splitConcepts } from './graph'
+import { AssistBar, Suggestion } from './AssistPanel'
+import type { AssistConfig } from './assist'
+import { ImportDialog, RecordView } from './ImportDialog'
 import { getPDF } from './storage'
 import { Icon, Modal, Stars, StatusControl, Mark, type Patch, type Notify } from './ui'
 import { PdfView } from './PdfView'
@@ -100,6 +105,7 @@ function AutoField({
           patch(p, { [field]: e.target.value })
         }}
       />
+      {p.draft && <Suggestion p={p} field={field} patch={patch} />}
       {field === 'bibtex' && (
         <div className="flex gap-3 flex-wrap mt-2">
           <button
@@ -137,6 +143,11 @@ export function Metadata({ p, close, patch }: { p: Paper; close: () => void; pat
     authors: p.authors,
     year: p.year,
     venue: p.venue,
+    topics: (p.topics || []).join('、'),
+    datasets: (p.datasets || []).join('、'),
+    abstract: p.abstract || '',
+    doi: p.doi || '',
+    arxiv: p.arxiv || '',
   })
   return (
     <Modal title="编辑题录" close={close}>
@@ -147,6 +158,8 @@ export function Metadata({ p, close, patch }: { p: Paper; close: () => void; pat
           if (meta.title.trim()) {
             patch(p, {
               ...meta,
+              topics: splitConcepts(meta.topics),
+              datasets: splitConcepts(meta.datasets),
               title: meta.title.trim(),
               ...(p.bibtex === makeBib(p) ? { bibtex: makeBib({ ...p, ...meta }) } : {}),
             })
@@ -154,17 +167,39 @@ export function Metadata({ p, close, patch }: { p: Paper; close: () => void; pat
           }
         }}
       >
-        {(['title', 'authors', 'year', 'venue'] as const).map((k, i) => (
-          <label key={k}>
-            {['论文标题', '作者', '年份', '出处'][i]}
-            <input
-              data-focus={i === 0 ? '' : undefined}
-              required={i === 0}
-              value={meta[k]}
-              onChange={(e) => setMeta({ ...meta, [k]: e.target.value })}
-            />
-          </label>
-        ))}
+        {(['title', 'authors', 'year', 'venue', 'topics', 'datasets', 'doi', 'arxiv'] as const).map(
+          (k, i) => (
+            <label key={k}>
+              {
+                [
+                  '论文标题',
+                  '作者',
+                  '年份',
+                  '出处',
+                  '研究主题（多个用顿号分隔）',
+                  '数据集名称（多个用顿号分隔）',
+                  'DOI',
+                  'arXiv 编号',
+                ][i]
+              }
+              <input
+                data-focus={i === 0 ? '' : undefined}
+                required={i === 0}
+                value={meta[k]}
+                onChange={(e) => setMeta({ ...meta, [k]: e.target.value })}
+              />
+            </label>
+          ),
+        )}
+        <label>
+          摘要
+          <textarea
+            aria-label="摘要"
+            rows={4}
+            value={meta.abstract}
+            onChange={(e) => setMeta({ ...meta, abstract: e.target.value })}
+          />
+        </label>
         {p.sample && <span className="subtle">示例研究使用虚构作者与模拟数据，请勿正式引用。</span>}
         <footer>
           <button type="button" className="btn" onClick={close}>
@@ -233,6 +268,8 @@ function Tags({ p, patch, q }: { p: Paper; patch: Patch; q: string }) {
   )
 }
 export function Reader({
+  attach,
+  config,
   p,
   patch,
   notify,
@@ -247,17 +284,21 @@ export function Reader({
   hit: Hit | null
   focus: boolean
   toggleFocus: () => void
+  config: AssistConfig
+  attach: (file: File) => Promise<void>
   remove: () => void
 }) {
+  const [filter, filterBy] = useState('')
   const [tab, setTab] = useState<'notes' | 'clips'>('notes')
   const [mobile, setMobile] = useState(false)
   const [nav, setNav] = useState<{ n: number; at: number; excerpt?: string } | null>(null)
-  const [modal, setModal] = useState<'edit' | 'front' | null>(null)
+  const [modal, setModal] = useState<'edit' | 'front' | 'bib' | null>(null)
   const [menu, setMenu] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!hit) return
-    setMobile(true)
+    setMobile(!!p.pages || !['abstract', 'doi', 'arxiv'].includes(hit.field))
+    filterBy('')
     const clip = hit.field.startsWith('excerpt-')
     setTab(clip ? 'clips' : 'notes')
     if (clip) {
@@ -289,21 +330,26 @@ export function Reader({
           笔记与摘录
         </button>
       </div>
-      <PdfView
-        p={p}
-        nav={nav}
-        focus={focus}
-        toggleFocus={toggleFocus}
-        notify={notify}
-        add={(e) => {
-          patch(p, {
-            excerpts: [e, ...p.excerpts],
-            ...(p.status === '未读' ? withStatus('精读中') : {}),
-          })
-          switchTo('clips')
-          notify('已摘录到笔记 · p.' + e.page)
-        }}
-      />
+      {!p.pages ? (
+        <RecordView p={p} word={word} edit={() => setModal('edit')} attach={attach} />
+      ) : (
+        <PdfView
+          p={p}
+          nav={nav}
+          focus={focus}
+          toggleFocus={toggleFocus}
+          notify={notify}
+          add={(e) => {
+            patch(p, {
+              excerpts: [e, ...p.excerpts],
+              ...(p.status === '未读' ? withStatus('精读中') : {}),
+            })
+            filterBy('')
+            switchTo('clips')
+            notify('已摘录到笔记 · p.' + e.page)
+          }}
+        />
+      )}
       <aside className="notes" aria-label="精读笔记">
         <div className="note-tabs">
           <button className={tab === 'notes' ? 'chosen' : ''} onClick={() => switchTo('notes')}>
@@ -332,27 +378,35 @@ export function Reader({
                   <FilePenLine />
                   编辑题录
                 </button>
-                <button onClick={() => setModal('front')}>
+                <button onClick={() => setModal('bib')}>
                   <BookOpenText />
-                  首页提取文本
+                  补全题录
                 </button>
-                <button
-                  onClick={() =>
-                    getPDF(p.id).then((pdf) => download(p.title.slice(0, 100) + '.pdf', pdf))
-                  }
-                >
-                  <FileText />
-                  下载原 PDF
-                </button>
-                <button
-                  onClick={() => {
-                    setMobile(false)
-                    toggleFocus()
-                  }}
-                >
-                  <Focus />
-                  专注阅读
-                </button>
+                {p.pages > 0 && (
+                  <>
+                    <button onClick={() => setModal('front')}>
+                      <BookOpenText />
+                      首页提取文本
+                    </button>
+                    <button
+                      onClick={() =>
+                        getPDF(p.id).then((pdf) => download(p.title.slice(0, 100) + '.pdf', pdf))
+                      }
+                    >
+                      <FileText />
+                      下载原 PDF
+                    </button>
+                    <button
+                      onClick={() => {
+                        setMobile(false)
+                        toggleFocus()
+                      }}
+                    >
+                      <Focus />
+                      专注阅读
+                    </button>
+                  </>
+                )}
                 <button className="danger" onClick={remove}>
                   <Trash2 />
                   删除文献
@@ -380,6 +434,20 @@ export function Reader({
               <Stars rating={p.rating} rate={(rating) => patch(p, { rating })} />
             </div>
             <Tags p={p} patch={patch} q={word} />
+            {p.pages > 0 && p.abstract && (
+              <details className="reader-abstract" open={hit?.field === 'abstract'}>
+                <summary>摘要</summary>
+                <p>
+                  <Mark text={p.abstract} q={word} />
+                </p>
+              </details>
+            )}
+            {hit && ['topics', 'datasets', 'doi', 'arxiv'].includes(hit.field) && (
+              <div className="search-meta">
+                <Mark text={hit.snippet} q={word} />
+              </div>
+            )}
+            <AssistBar p={p} patch={patch} config={config} />
           </div>
           {tab === 'notes' ? (
             keys.map((k) => <AutoField key={k} field={k} p={p} patch={patch} hit={hit} />)
@@ -390,37 +458,82 @@ export function Reader({
                   在 PDF 中选中文字，点击「摘录到笔记」即可保留原文和页码。
                 </p>
               )}
-              {p.excerpts.map((e) => (
-                <article key={e.id} style={{ borderLeftColor: e.color }}>
-                  <div className="flex items-center justify-between">
+              {!!p.excerpts.length && (
+                <div className="color-filter">
+                  <button className={filter ? '' : 'on'} onClick={() => filterBy('')}>
+                    全部
+                  </button>
+                  {colors.map((color, i) => (
                     <button
-                      className="link"
-                      onClick={() => {
-                        setMobile(false)
-                        setNav({ n: e.page, at: Date.now(), excerpt: e.id })
-                      }}
+                      key={color}
+                      aria-label={'筛选' + ['黄色', '绿色', '蓝色', '粉色'][i] + '摘录'}
+                      aria-pressed={color === filter}
+                      onClick={() => filterBy(filter === color ? '' : color)}
                     >
-                      p.{e.page} <ArrowUpRight size={14} />
+                      <i style={{ background: color }} />
+                      {p.excerpts.filter((e) => e.color === color).length}
                     </button>
-                    <Icon
-                      label="删除摘录"
-                      onClick={() => {
-                        if (confirm('从笔记中移除这条摘录和对应的高亮？'))
-                          patch(p, { excerpts: p.excerpts.filter((item) => item.id !== e.id) })
-                      }}
-                    >
-                      <Trash2 />
-                    </Icon>
-                  </div>
-                  <p>
-                    <Mark text={e.text} q={hit?.field === 'excerpt-' + e.id ? word : ''} />
-                  </p>
-                </article>
-              ))}
+                  ))}
+                </div>
+              )}
+              {!!filter && !p.excerpts.some((e) => e.color === filter) && (
+                <p className="subtle">暂无该颜色的摘录</p>
+              )}
+              {p.excerpts
+                .filter((e) => !filter || e.color === filter)
+                .map((e) => (
+                  <article key={e.id} style={{ borderLeftColor: e.color }}>
+                    <div className="flex items-center justify-between">
+                      <button
+                        className="link"
+                        onClick={() => {
+                          setMobile(false)
+                          setNav({ n: e.page, at: Date.now(), excerpt: e.id })
+                        }}
+                      >
+                        p.{e.page} <ArrowUpRight size={14} />
+                      </button>
+                      <Icon
+                        label="删除摘录"
+                        onClick={() => {
+                          if (confirm('从笔记中移除这条摘录和对应的高亮？'))
+                            patch(p, { excerpts: p.excerpts.filter((item) => item.id !== e.id) })
+                        }}
+                      >
+                        <Trash2 />
+                      </Icon>
+                    </div>
+                    <p>
+                      <Mark text={e.text} q={hit?.field === 'excerpt-' + e.id ? word : ''} />
+                    </p>
+                  </article>
+                ))}
             </div>
           )}
         </div>
       </aside>
+      {modal === 'bib' && (
+        <ImportDialog
+          papers={[]}
+          target={p}
+          close={() => setModal(null)}
+          commit={async ([c]) => {
+            const { title, year, authors, venue, abstract, doi, arxiv, bibtex } = c
+            patch(p, {
+              title,
+              year: year || p.year,
+              authors: authors || p.authors,
+              venue: venue || p.venue,
+              abstract: abstract || p.abstract,
+              doi: doi || p.doi,
+              arxiv: arxiv || p.arxiv,
+              bibtex,
+              tags: [...new Set([...p.tags, ...c.tags])],
+            })
+            notify('已补全题录')
+          }}
+        />
+      )}
       {modal === 'edit' && <Metadata p={p} patch={patch} close={() => setModal(null)} />}
       {modal === 'front' && (
         <Modal title="首页提取文本" close={() => setModal(null)}>

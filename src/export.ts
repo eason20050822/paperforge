@@ -74,6 +74,9 @@ export function note(p: Paper) {
       ' · ' +
       p.tags.map((t) => '#' + mdCell(t)).join(' '),
     '',
+    ...(p.doi ? ['DOI ' + mdCell(p.doi), ''] : []),
+    ...(p.arxiv ? ['arXiv ' + mdCell(p.arxiv), ''] : []),
+    ...(p.abstract ? ['## 摘要', '', p.abstract, ''] : []),
     ...keys
       .filter((k) => k !== 'bibtex')
       .flatMap((k) => ['## ' + fields[k], '', p[k] || '待补充', '']),

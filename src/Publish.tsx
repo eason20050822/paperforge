@@ -83,9 +83,37 @@ export function PrintReport({ ps, cols }: { ps: Paper[]; cols: Column[] }) {
   )
   return (
     <div className="print-root">
-      <section className="cover">
-        <div className="runhead">PaperForge　 /　阅读记录　　 {dateText(Date.now())}</div>
-        <h1>文献精读合集</h1>
+      <section className="title-sheet">
+        <div className="folio-brand">
+          <BookOpenText size={23} /> PaperForge <span>阅读档案　 /　 {dateText(Date.now())}</span>
+        </div>
+        <div className="folio-body">
+          <div className="folio-rule" />
+          <h1>{ps.length === 1 ? '文献精读笔记' : '文献精读合集'}</h1>
+          <div className="folio-sub">
+            {ps.length === 1
+              ? ps[0].title.slice(0, 230) + (ps[0].title.length > 230 ? '…' : '')
+              : [...new Set(ps.flatMap((p) => p.tags))]
+                  .slice(0, 4)
+                  .map((t) => t.slice(0, 20))
+                  .join('　/　') || '研究文献与笔记'}
+          </div>
+        </div>
+        <div className="folio-footer">
+          <div>
+            <b>{num(ps.length - 1)}</b>篇文献
+          </div>
+          <div>
+            <b>{ps.reduce((n, p) => n + p.excerpts.length, 0)}</b>条摘录
+          </div>
+          <div>
+            <b>{ps.length > 1 ? cols.length : 0}</b>个对比维度
+          </div>
+        </div>
+        {ps.some((p) => p.sample) && <p>含虚构教学示例与模拟数据，请勿用于正式引用。</p>}
+      </section>
+      <section className="cover print-contents">
+        <div className="runhead">PaperForge　 /　目录　　 {dateText(Date.now())}</div>
         <p>
           共 {ps.length} 篇文献　 ·　 {cols.length} 个对比维度
         </p>
@@ -114,6 +142,13 @@ export function PrintReport({ ps, cols }: { ps: Paper[]; cols: Column[] }) {
           </div>
           <h2>{p.title}</h2>
           <p>{[p.authors, p.year, p.venue, p.tags.join('、')].filter(Boolean).join('　·　')}</p>
+          {p.abstract &&
+            parts(p.abstract).map((s, r) => (
+              <div className="print-card" key={'abstract' + r}>
+                <h3>摘要{r ? '（续）' : ''}</h3>
+                <div>{s}</div>
+              </div>
+            ))}
           {keys
             .filter((k) => p[k])
             .flatMap((k) =>
@@ -209,7 +244,7 @@ export function Publish({ shared }: { shared: Shared }) {
         <div className="export-opts">
           {mode === 0 ? (
             <>
-              <h3>打印设置</h3>
+              <h3>封面与打印</h3>
               <p>纸张选 A4，缩放设为 100%，关闭浏览器页眉和页脚。文献顺序与目录一致。</p>
               <h3>对比矩阵</h3>
               <p>
@@ -277,7 +312,7 @@ export function Publish({ shared }: { shared: Shared }) {
         ) : mode === 0 ? (
           <div className="cover preview">
             <div className="runhead">PaperForge　 /　阅读记录　　 {dateText(Date.now())}</div>
-            <h1>文献精读合集</h1>
+            <h1>{selected.length === 1 ? '文献精读笔记' : '文献精读合集'}</h1>
             <p>
               共 {selected.length} 篇文献　 ·　{' '}
               {selected.length >= 2 ? '附横向对比矩阵' : '单篇精读'}

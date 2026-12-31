@@ -4,6 +4,7 @@ import { decode, exampleBlob, openPDF, readPage } from './pdf'
 import {
   columns,
   keys,
+  relations,
   makeBib,
   colors,
   statuses,
@@ -156,8 +157,13 @@ export async function savePaper(p: Paper, file?: Blob) {
   if (file) void tx.objectStore('files').put(file, p.id)
   await tx.done
 }
-export async function removePaper(id: string) {
+export async function addCards(ps: Paper[]) {
+  const tx = (await db).transaction('papers', 'readwrite')
+  await Promise.all([...ps.map((p) => tx.store.add(p)), tx.done])
+}
+export async function removePaper(id: string, incoming: Paper[] = []) {
   const tx = (await db).transaction(['papers', 'files'], 'readwrite')
+  for (const other of incoming) void tx.objectStore('papers').put(other)
   void tx.objectStore('papers').delete(id)
   void tx.objectStore('files').delete(id)
   await tx.done
@@ -190,7 +196,7 @@ export async function backup(ps: Paper[], preferences: Preferences) {
     ps.map((p) => [p.id, Number(localStorage.getItem('page-' + p.id)) || 1]),
   )
   const parts: BlobPart[] = [
-    '{"format":"PaperForge","version":1,"preferences":',
+    '{"format":"PaperForge","version":2,"preferences":',
     JSON.stringify(preferences),
     ',"positions":',
     JSON.stringify(positions),
@@ -202,9 +208,9 @@ export async function backup(ps: Paper[], preferences: Preferences) {
       new Blob([
         '{"paper":',
         JSON.stringify(p),
-        ',"pdf":"',
-        await base64(await getPDF(p.id)),
-        '"}',
+        ',"pdf":',
+        p.pages ? '"' + (await base64(await getPDF(p.id))) + '"' : 'null',
+        '}',
       ]),
     )
   }
@@ -223,7 +229,31 @@ export function validate(p: Paper) {
     p.tags.every((t) => typeof t === 'string') &&
     statuses.includes(p.status) &&
     Number.isInteger(p.pages) &&
-    p.pages >= 1 &&
+    p.pages >= 0 &&
+    Number.isFinite(p.size) &&
+    p.size >= 0 &&
+    ['abstract', 'doi', 'arxiv'].every(
+      (k) => p[k as keyof Paper] === undefined || typeof p[k as keyof Paper] === 'string',
+    ) &&
+    [p.topics, p.datasets].every(
+      (a) => a === undefined || (Array.isArray(a) && a.every((t) => typeof t === 'string')),
+    ) &&
+    (p.edges === undefined ||
+      (Array.isArray(p.edges) &&
+        p.edges.every(
+          (e) =>
+            e && typeof e.target === 'string' && e.target !== p.id && relations.includes(e.kind),
+        ))) &&
+    (!p.draft ||
+      (typeof p.draft.model === 'string' &&
+        Number.isInteger(p.draft.pages) &&
+        p.draft.originals &&
+        typeof p.draft.originals === 'object' &&
+        keys.every(
+          (k) =>
+            typeof p.draft!.values?.[k] === 'string' &&
+            (!Object.hasOwn(p.draft!.originals, k) || typeof p.draft!.originals[k] === 'string'),
+        ))) &&
     Number.isInteger(p.rating) &&
     p.rating >= 0 &&
     p.rating <= 5 &&
@@ -249,15 +279,25 @@ export function validate(p: Paper) {
 }
 export async function importBackup(file: File) {
   const data = JSON.parse(await file.text())
-  if (data.format !== 'PaperForge' || data.version !== 1 || !Array.isArray(data.entries))
+  if (
+    data.format !== 'PaperForge' ||
+    ![1, 2].includes(data.version) ||
+    !Array.isArray(data.entries)
+  )
     throw Error('无法识别的备份文件')
-  const entries: { p: Paper; pdf: Blob }[] = []
+  const entries: { p: Paper; pdf: Blob | null }[] = []
   const ids = new Set<string>()
   for (const item of data.entries) {
     const p: Paper = item.paper
     validate(p)
     if (ids.has(p.id)) throw Error('备份含重复记录')
     ids.add(p.id)
+    if (!p.pages) {
+      if (data.version !== 2 || item.pdf !== null || p.size || p.excerpts.length)
+        throw Error('题录附件不一致')
+      entries.push({ p, pdf: null })
+      continue
+    }
     const pdf = new Blob([decode(item.pdf)], { type: 'application/pdf' })
     const t = openPDF(await pdf.arrayBuffer())
     try {
@@ -297,13 +337,14 @@ export async function importBackup(file: File) {
   return { entries, preferences, positions }
 }
 export async function restore(
-  entries: { p: Paper; pdf: Blob }[],
+  entries: { p: Paper; pdf: Blob | null }[],
   positions: Record<string, number>,
 ) {
   const tx = (await db).transaction(['papers', 'files'], 'readwrite')
   for (const { p, pdf } of entries) {
     void tx.objectStore('papers').put(p)
-    void tx.objectStore('files').put(pdf, p.id)
+    if (pdf) void tx.objectStore('files').put(pdf, p.id)
+    else void tx.objectStore('files').delete(p.id)
   }
   await tx.done
   for (const { p } of entries) {

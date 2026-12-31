@@ -64,6 +64,11 @@ function match(p: Paper, query: string) {
     p.authors,
     p.venue,
     p.year,
+    p.abstract,
+    p.doi,
+    p.arxiv,
+    ...(p.topics || []),
+    ...(p.datasets || []),
     ...p.tags,
     p.question,
     p.method,
@@ -321,14 +326,16 @@ export function Library({
                   </td>
                   <td>
                     <button className="paper-link" onClick={() => open(p)}>
-                      <PdfIcon />
+                      {p.pages ? <PdfIcon /> : <FileText size={20} className="record-icon" />}
                       <span>
                         <b>
                           <Mark text={p.title} q={q} />
                         </b>
                         <small>
                           <Mark
-                            text={[p.authors, p.venue, p.pages + ' 页'].filter(Boolean).join(' · ')}
+                            text={[p.authors, p.venue, p.pages ? p.pages + ' 页' : '仅题录']
+                              .filter(Boolean)
+                              .join(' · ')}
                             q={q}
                           />
                         </small>

@@ -23,6 +23,9 @@ import {
   Plus,
   Search,
   Settings2,
+  Network,
+  BookPlus,
+  FileText,
   Sun,
   Table2,
   X,
@@ -31,6 +34,7 @@ import { SearchIndex, dateText, defaultColumns, sizeText, type Hit, type Paper }
 import { readPaper } from './pdf'
 import {
   backup,
+  addCards,
   importBackup,
   loadLibrary,
   removePaper,
@@ -40,17 +44,23 @@ import {
   type Preferences,
 } from './storage'
 import { download } from './export'
+import { ImportDialog, newCard } from './ImportDialog'
+import { PaperGraph } from './PaperGraph'
+import { AssistSettings } from './AssistPanel'
+import { validConfig, disabledAssist, type AssistConfig } from './assist'
 import { Reader } from './Reader'
 import { Library, Matrix, type Shared } from './Collections'
 import { PrintReport, Publish } from './Publish'
 import { Icon, Logo, Mark, Modal, PdfIcon, type Patch } from './ui'
 import './style.css'
+import './v2.css'
 import notices from '../THIRD_PARTY_NOTICES.txt?raw'
 
 const routes = [
   { id: 'library', name: '文献库', icon: LibraryBig },
   { id: 'reader', name: '精读工作台', icon: BookOpenText },
   { id: 'matrix', name: '对比矩阵', icon: Table2 },
+  { id: 'graph', name: '关系图谱', icon: Network },
   { id: 'publish', name: '导出中心', icon: FileOutput },
 ]
 const path = () => location.hash.replace(/^#\/?/, '').split('/')
@@ -80,15 +90,13 @@ function GlobalSearch({
     () =>
       q.trim()
         ? index.search(q)
-        : shared.papers
-            .slice(0, 8)
-            .map((p) => ({
-              id: p.id,
-              field: 'title',
-              word: '',
-              snippet: p.authors,
-              label: p.year,
-            })),
+        : shared.papers.slice(0, 8).map((p) => ({
+            id: p.id,
+            field: 'title',
+            word: '',
+            snippet: p.authors,
+            label: p.year,
+          })),
     [q, lookup, index],
   )
   useEffect(() => {
@@ -134,7 +142,7 @@ function GlobalSearch({
               className={pos === i ? 'pointed' : ''}
               onClick={() => jump(hit)}
             >
-              <PdfIcon />
+              {p.pages ? <PdfIcon /> : <FileText className="record-icon" size={21} />}
               <span>
                 <b>
                   <Mark text={p.title} q={q} />
@@ -159,6 +167,17 @@ function GlobalSearch({
 }
 
 function App() {
+  const [assist, setAssist] = useState<AssistConfig>(() => {
+    const value = { ...disabledAssist, ...getStored('paperforge.assist', {}), token: '' }
+    if (value.enabled !== true || !['llama', 'ollama', 'compatible'].includes(value.provider))
+      return disabledAssist
+    try {
+      validConfig(value)
+      return value
+    } catch {
+      return disabledAssist
+    }
+  })
   const [papers, setPapers] = useState<Paper[]>([])
   const [ready, setReady] = useState(false)
   const [printing, setPrinting] = useState(false)
@@ -188,7 +207,9 @@ function App() {
   const [compact, setCompact] = useState(() => getStored('compact', false))
   const [focus, setFocus] = useState(false)
   const [drag, setDrag] = useState(false)
-  const [modal, setModal] = useState<'search' | 'settings' | 'delete' | 'import' | null>(null)
+  const [modal, setModal] = useState<
+    'search' | 'settings' | 'delete' | 'import' | 'citations' | null
+  >(null)
   const [deleting, setDeleting] = useState<Paper | null>(null)
   const [hit, setHit] = useState<Hit | null>(null)
   const [toast, setToast] = useState('')
@@ -207,7 +228,7 @@ function App() {
     .filter((p): p is Paper => !!p)
   const current = lookup.get(id) || recent[0]
   const route =
-    page === 'matrix' || page === 'publish' || page === 'library'
+    page === 'graph' || page === 'matrix' || page === 'publish' || page === 'library'
       ? page
       : current
         ? 'reader'
@@ -310,15 +331,37 @@ function App() {
     if (!deleting) return
     const id = deleting.id
     try {
-      await removePaper(id)
+      const detached = papers
+        .filter((other) => other.id !== id && other.edges?.some((e) => e.target === id))
+        .map((other) => ({
+          ...other,
+          updated: Date.now(),
+          edges: other.edges!.filter((e) => e.target !== id),
+        }))
+      await removePaper(id, detached)
       index.current.delete(id)
-      setPapers((ps) => ps.filter((p) => p.id !== id))
+      setPapers((ps) =>
+        ps.filter((p) => p.id !== id).map((o) => detached.find((v) => v.id === o.id) || o),
+      )
       setPrefs({ selection: prefs.selection.filter((x) => x !== id) })
       if (route === 'reader' && id === current?.id) go('library')
       setModal(null)
       notify('已从本地文献库删除')
     } catch {
       notify('删除失败')
+    }
+  }
+  async function attachPDF(p: Paper, file: File) {
+    setBusy('正在关联 PDF…')
+    try {
+      const { pages, firstPage, size } = await readPaper(file)
+      const next = { ...p, pages, firstPage, size, updated: Math.max(p.updated + 1, Date.now()) }
+      await savePaper(next, file)
+      index.current.put(next)
+      setPapers((old) => old.map((x) => (x.id === p.id ? next : x)))
+      notify('PDF 已关联，保留原题录与笔记')
+    } finally {
+      setBusy('')
     }
   }
   async function addFiles(files: File[]) {
@@ -506,7 +549,7 @@ function App() {
                 title={p.title}
                 onClick={() => open(p)}
               >
-                <PdfIcon />
+                {p.pages ? <PdfIcon /> : <FileText className="record-icon" size={21} />}
                 <span>
                   <b>{p.title}</b>
                   <small>
@@ -563,6 +606,15 @@ function App() {
                 <Settings2 />
               </Icon>
               <i className="sep" />
+              <button
+                aria-label="导入题录"
+                title="导入 BibTeX、DOI 或 arXiv"
+                className="btn add-citation"
+                onClick={() => setModal('citations')}
+              >
+                <BookPlus />
+                <span>导入题录</span>
+              </button>
               <button className="btn primary import" onClick={chooseFiles}>
                 <Plus />
                 导入 PDF
@@ -570,9 +622,11 @@ function App() {
             </div>
           </header>
           {trouble && <div className="warning">{trouble}</div>}
-          <main>
+          <main inert={!!busy}>
             {route === 'reader' && current ? (
               <Reader
+                attach={(file) => attachPDF(current, file)}
+                config={assist}
                 key={current.id + revision}
                 p={current}
                 hit={hit?.id === current.id ? hit : null}
@@ -582,6 +636,8 @@ function App() {
                 toggleFocus={() => setFocus(!focus)}
                 remove={() => remove(current)}
               />
+            ) : route === 'graph' ? (
+              <PaperGraph shared={shared} />
             ) : route === 'matrix' ? (
               <Matrix shared={shared} />
             ) : route === 'publish' ? (
@@ -591,6 +647,25 @@ function App() {
             )}
           </main>
         </div>
+        {modal === 'citations' && (
+          <ImportDialog
+            papers={papers}
+            close={close}
+            commit={async (rows) => {
+              const stamp = Date.now()
+              const cards = rows.map((c, i) => newCard(c, stamp - i))
+              await addCards(cards)
+              for (const p of cards) index.current.put(p)
+              setPapers((old) => [...cards, ...old])
+              if (cards.length === 1) open(cards[0])
+              else {
+                setPrefs({ selection: cards.map((p) => p.id) })
+                go('library')
+              }
+              notify('已导入 ' + cards.length + ' 篇题录')
+            }}
+          />
+        )}
         {modal === 'search' && (
           <GlobalSearch
             shared={shared}
@@ -603,7 +678,7 @@ function App() {
           />
         )}
         {modal === 'settings' && (
-          <Modal title="数据与备份" close={close}>
+          <Modal title="设置与备份" className="preferences" close={close}>
             <div className="settings-body">
               <div className="storage-info">
                 <HardDrive />
@@ -629,6 +704,17 @@ function App() {
                 </button>
               </div>
               <hr />
+              <AssistSettings
+                config={assist}
+                apply={(value) => {
+                  const { token, ...publicConfig } = value
+                  localStorage.setItem('paperforge.assist', JSON.stringify(publicConfig))
+                  setAssist({ ...publicConfig, token })
+                  close()
+                  notify('已保存模型设置')
+                }}
+              />
+              <hr />
               <h3>
                 <History size={17} />
                 阅读记录
@@ -641,7 +727,9 @@ function App() {
                 <CloudOff size={17} />
                 离线阅读
               </h3>
-              <p>所有处理均在本机完成。示例研究使用虚构题录和模拟数据，不能作为正式参考文献。</p>
+              <p>
+                离线阅读、图谱和导出无需接入模型。示例研究使用虚构题录和模拟数据，不能作为正式参考文献。
+              </p>
               <button
                 className="link"
                 onClick={() =>
