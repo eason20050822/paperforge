@@ -95,9 +95,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) journal()
 })
 
-export async function saveEdit(p: Paper) {
+export async function saveEdit(p: Paper, draft?: Writing) {
   outstanding.set(p.id, p)
-  await savePaper(p)
+  if (draft) pendingDraft = draft
+  await savePaper(p, undefined, draft)
+  if (draft && pendingDraft === draft) {
+    pendingDraft = undefined
+    clearDraft()
+  }
   if (outstanding.get(p.id) === p) {
     outstanding.delete(p.id)
     clearIfCurrent(p)
@@ -144,10 +149,17 @@ export async function loadLibrary() {
   }
   return all.sort((a, b) => b.added - a.added)
 }
-export async function savePaper(p: Paper, file?: Blob) {
-  const tx = (await db).transaction(['papers', 'files'], 'readwrite')
+export async function savePaper(p: Paper, file?: Blob, draft?: Writing) {
+  const database = await db
+  if (!file && !draft) {
+    await database.put('papers', p)
+    return
+  }
+  // A key rename must reach storage together with its updated citations.
+  const tx = database.transaction(['papers', 'files', 'settings'], 'readwrite')
   void tx.objectStore('papers').put(p)
   if (file) void tx.objectStore('files').put(file, p.id)
+  if (draft) void tx.objectStore('settings').put(draft, 'writing')
   await tx.done
 }
 export async function addExamples(papers: Paper[]) {

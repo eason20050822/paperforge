@@ -55,12 +55,12 @@ import { Reader } from './Reader'
 import { SplitReader } from './SplitReader'
 import { WritingDesk } from './WritingDesk'
 import { WritingPrint } from './WritingPrint'
-import { evidenceChanged, type Writing } from './writing'
+import { evidenceChanged, renameCitations, type Writing } from './writing'
 import { Library, Matrix, type Shared } from './Collections'
 import { PrintReport, Publish } from './Publish'
 import { bodyIndex } from './bodyIndex'
 import { missingExamples } from './demo'
-import { GlobalSearch, IndexProgress } from './GlobalSearch'
+import { GlobalSearch, IndexProgress, type SearchCursor } from './GlobalSearch'
 import { Icon, Logo, Modal, PdfIcon, type Patch } from './ui'
 import './style.css'
 import './v2.css'
@@ -125,10 +125,10 @@ function App() {
   const [focus, setFocus] = useState(false)
   const [drag, setDrag] = useState(false)
   const [modal, setModal] = useState<
-    'search' | 'settings' | 'delete' | 'import' | 'citations' | null
+    'search' | 'results' | 'settings' | 'delete' | 'import' | 'citations' | null
   >(null)
   const [deleting, setDeleting] = useState<Paper | null>(null)
-  const [hit, setHit] = useState<Hit | null>(null)
+  const [hit, setHit] = useState<(Hit & { cursor?: SearchCursor }) | null>(null)
   const [toast, setToast] = useState('')
   const [busy, setBusy] = useState('')
   const [pending, setPending] = useState(0)
@@ -246,17 +246,22 @@ function App() {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [pending, trouble])
-  function review(p: Paper, next: Paper) {
-    if (writing?.verified.includes(p.id) && evidenceChanged(p, next))
-      changeDraft({ ...writing, verified: writing.verified.filter((id) => id !== p.id) })
+  function review(p: Paper, next: Paper, rename?: { from: string; to: string }) {
+    if (!writing) return
+    let revised = rename ? renameCitations(writing, rename.from, rename.to) : writing
+    if (revised.verified.includes(p.id) && evidenceChanged(p, next))
+      revised = { ...revised, verified: revised.verified.filter((id) => id !== p.id) }
+    if (revised !== writing)
+      return { ...revised, updated: Math.max(Date.now(), writing.updated + 1) }
   }
-  const patch: Patch = (p, changes) => {
+  const patch: Patch = (p, changes, rename) => {
     const next = { ...p, ...changes, updated: Math.max(p.updated + 1, Date.now()) }
-    review(p, next)
+    const revised = review(p, next, rename)
+    if (revised) setWriting(revised)
     index.current.put(next)
     setPapers((old) => old.map((x) => (x.id === p.id ? next : x)))
     setPending((x) => x + 1)
-    saveEdit(next)
+    saveEdit(next, revised)
       .catch(() => setTrouble('保存失败，请检查浏览器剩余空间并导出备份。'))
       .finally(() => setPending((x) => x - 1))
   }
@@ -326,8 +331,9 @@ function App() {
         pdfKey: crypto.randomUUID(),
         updated: Math.max(p.updated + 1, Date.now()),
       }
-      await savePaper(next, file)
-      review(p, next)
+      const revised = review(p, next)
+      await savePaper(next, file, revised)
+      if (revised) setWriting(revised)
       index.current.put(next)
       setPapers((old) => old.map((x) => (x.id === p.id ? next : x)))
       notify('PDF 已关联，保留原题录与笔记')
@@ -632,6 +638,7 @@ function App() {
                 key={current.id + revision}
                 p={current}
                 hit={hit?.id === current.id ? hit : null}
+                backToSearch={hit?.cursor ? () => setModal('results') : undefined}
                 patch={patch}
                 notify={notify}
                 focus={focus}
@@ -694,18 +701,19 @@ function App() {
             }}
           />
         )}
-        {modal === 'search' && (
+        {(modal === 'search' || modal === 'results') && (
           <GlobalSearch
+            resume={modal === 'results' ? hit?.cursor : undefined}
             shared={shared}
             index={index.current}
             close={close}
-            jump={(h) => {
+            jump={(h, cursor) => {
               go(
                 h.field.startsWith('pair-')
                   ? 'split/' + h.id + '/' + h.field.slice(5)
                   : 'reader/' + h.id,
               )
-              setHit(h)
+              setHit({ ...h, cursor })
             }}
           />
         )}

@@ -27,6 +27,15 @@ import './search.css'
 
 const scopes = { all: '全部', meta: '题录与笔记', excerpts: '仅搜摘录', body: '仅搜正文' }
 type Scope = keyof typeof scopes
+// Kept only while the reader shows this result. Never save search history in storage.
+export type SearchCursor = {
+  q: string
+  scope: Scope
+  filters: SearchFilters
+  open: boolean
+  limit: number
+  anchor: { id: string; page: number }
+}
 
 export function IndexProgress({
   compact = false,
@@ -87,18 +96,21 @@ export function GlobalSearch({
   index,
   close,
   jump,
+  resume,
 }: {
   shared: Shared
   index: SearchIndex
   close: () => void
-  jump: (hit: Hit) => void
+  jump: (hit: Hit, cursor?: SearchCursor) => void
+  resume?: SearchCursor
 }) {
-  const [q, setQ] = useState('')
-  const [pos, setPos] = useState(0)
-  const [limit, setLimit] = useState(30)
-  const [scope, setScope] = useState<Scope>('all')
-  const [filters, filter] = useState<SearchFilters>(blankFilters)
-  const [open, toggle] = useState(false)
+  const [q, setQ] = useState(resume?.q ?? '')
+  const [position, setPosition] = useState(0)
+  const [anchor, pin] = useState(resume?.anchor)
+  const [limit, setLimit] = useState(resume?.limit ?? 30)
+  const [scope, setScope] = useState<Scope>(resume?.scope ?? 'all')
+  const [filters, filter] = useState<SearchFilters>(resume?.filters ?? blankFilters)
+  const [open, toggle] = useState(resume?.open ?? false)
   const [body, setBody] = useState<{ key: string; data: QueryResult; failed?: boolean }>({
     key: '',
     data: empty,
@@ -153,6 +165,27 @@ export function GlobalSearch({
   const hits = showBody && body.key === request ? body.data : empty
   const shown = meta.slice(0, limit)
   const results: Hit[] = [...shown, ...hits.hits]
+  const restored = anchor
+    ? hits.hits.findIndex((h) => h.id === anchor.id && h.page === anchor.page)
+    : -1
+  const pos =
+    restored >= 0
+      ? shown.length + restored
+      : anchor && request !== body.key
+        ? -1
+        : Math.min(position, results.length - 1)
+  function setPos(next: number) {
+    pin(undefined)
+    setPosition(next)
+  }
+  function visit(h: Hit) {
+    jump(
+      h,
+      h.field === 'body' && h.page
+        ? { q, scope, filters, open, limit, anchor: { id: h.id, page: h.page } }
+        : undefined,
+    )
+  }
   const activeFilters = Object.values(filters).filter(Boolean).length
   function reset() {
     setPos(0)
@@ -176,7 +209,7 @@ export function GlobalSearch({
         key={hit.id + '-' + hit.field + '-' + hit.page}
         className={i === pos ? 'pointed' : ''}
         id={'hit' + i}
-        onClick={() => jump(hit)}
+        onClick={() => visit(hit)}
       >
         {'marks' in hit ? (
           <span className="page-chip">p.{hit.page}</span>
@@ -218,7 +251,7 @@ export function GlobalSearch({
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return
-            if (e.key === 'Enter' && results[pos]) jump(results[pos])
+            if (e.key === 'Enter' && results[pos]) visit(results[pos])
             if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
               e.preventDefault()
               setPos(

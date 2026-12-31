@@ -659,6 +659,18 @@
 .key-edit label {
   margin: 0;
 }
+.key-edit .rename-citations {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.key-edit .rename-citations input {
+  accent-color: var(--accent);
+  margin: 0;
+  width: 15px;
+  height: 15px;
+}
 .publication {
   border-top: 1px solid var(--border);
   padding-top: 12px;

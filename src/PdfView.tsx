@@ -3,6 +3,7 @@ import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
 import {
   ChevronLeft,
   ChevronRight,
+  ArrowLeft,
   Minus,
   Plus,
   Maximize,
@@ -344,6 +345,7 @@ export function PdfView({
   p,
   nav,
   active = true,
+  backToSearch,
   onPage,
   add,
   notify,
@@ -353,6 +355,7 @@ export function PdfView({
   p: Paper
   nav: Nav | null
   active?: boolean
+  backToSearch?: () => void
   onPage?: (n: number) => void
   add: (e: Excerpt) => void
   notify: Notify
@@ -779,6 +782,17 @@ export function PdfView({
       {snip.hint}
       {search && !snip.active && (
         <div className="match-location">
+          {backToSearch && (
+            <button
+              aria-label="返回搜索结果"
+              title="返回搜索结果"
+              className="return-search"
+              onClick={backToSearch}
+            >
+              <ArrowLeft size={14} />
+              <span>返回结果</span>
+            </button>
+          )}
           <button onClick={() => jump(search.n, undefined, true)}>正文命中 · p.{search.n}</button>
           {inPage && inPage.list.length > 1 && (
             <div className="match-step">

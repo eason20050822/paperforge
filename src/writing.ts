@@ -92,6 +92,17 @@ export function groupsOf(papers: Paper[]) {
   return groups
 }
 export function insertAt(text: string, value: string, start: number, end: number) {
+  const insertedKey = value.match(/^\[@([^\],;\s]+)\]$/)?.[1]
+  if (insertedKey) {
+    // The diagnostics panel selects just the offending key. Preserve the
+    // locator and neighbouring citations, including in a LaTeX command.
+    const slot = tokenize(text).some((t) => t.slots.some((s) => s.start === start && s.end === end))
+    if (slot)
+      return {
+        text: text.slice(0, start) + insertedKey + text.slice(end),
+        cursor: start + insertedKey.length,
+      }
+  }
   const prior = text.slice(0, start)
   const spacer = prior && !/[\s（(]$/.test(prior) && !/^[，。；,.]/.test(value) ? ' ' : ''
   const left = prior + spacer + value
@@ -99,7 +110,8 @@ export function insertAt(text: string, value: string, start: number, end: number
 }
 
 export type Cite = { key: string; locator: string }
-export type Token = { start: number; end: number; raw: string; cites: Cite[] }
+type Slot = { key: string; start: number; end: number }
+export type Token = { start: number; end: number; raw: string; cites: Cite[]; slots: Slot[] }
 // Keep original offsets for cursor navigation. Quoted examples in Markdown code are literal.
 export function tokenize(text: string): Token[] {
   const tokens: Token[] = []
@@ -108,18 +120,47 @@ export function tokenize(text: string): Token[] {
   for (const m of text.matchAll(pattern)) {
     if (m[1]) continue
     const cites: Cite[] = []
+    const slots: Slot[] = []
+    function append(part: string, offset: number, locator: string) {
+      const key = part.trim()
+      const start = offset + part.length - part.trimStart().length
+      slots.push({ key, start, end: start + key.length })
+      cites.push({ key, locator })
+    }
     if (m[2] !== undefined) {
-      for (const part of m[2].split(/\s*;\s*|\s*,\s*(?=@)/)) {
-        const [key, ...rest] = part.replace(/^@/, '').split(',')
-        cites.push({ key: key.trim(), locator: rest.join(',').trim() })
+      let cursor = m.index + m[0].indexOf('@')
+      for (const part of m[2].split(/;|,(?=\s*@)/)) {
+        const content = part.replace(/^\s*@/, '')
+        const [key, ...rest] = content.split(',')
+        append(key, cursor + part.length - content.length, rest.join(',').trim())
+        cursor += part.length + 1
       }
     } else if (m[4] !== undefined) {
-      for (const key of m[4].split(','))
-        cites.push({ key: key.trim(), locator: m[3]?.trim() || '' })
+      let cursor = m.index + m[0].length - 1 - m[4].length
+      for (const key of m[4].split(',')) {
+        append(key, cursor, m[3]?.trim() || '')
+        cursor += key.length + 1
+      }
     } else continue
-    tokens.push({ start: m.index!, end: m.index! + m[0].length, raw: m[0], cites })
+    tokens.push({ start: m.index!, end: m.index! + m[0].length, raw: m[0], cites, slots })
   }
   return tokens
+}
+export function renameCitations(w: Writing, from: string, to: string) {
+  const sections = w.sections.map((section) => {
+    const slots = tokenize(section.text)
+      .flatMap((t) => t.slots)
+      .filter((s) => s.key === from)
+    if (!slots.length) return section
+    let text = '',
+      cursor = 0
+    for (const s of slots) {
+      text += section.text.slice(cursor, s.start) + to
+      cursor = s.end
+    }
+    return { ...section, text: text + section.text.slice(cursor) }
+  })
+  return { ...w, sections }
 }
 type Problem = '悬空引用' | '引用键重复'
 export type Located = Token & { section: string; issues: (Cite & { why: Problem })[] }
@@ -135,13 +176,16 @@ function letters(n: number): string {
 }
 export function analyze(w: Writing, catalog: Catalog) {
   const used = new Map<string, Reference>()
+  const usage = new Map<string, number>()
   const sections = w.sections.map((section) => {
     const tokens: Located[] = tokenize(section.text).map((token) => {
       const issues: Located['issues'] = []
       for (const item of token.cites) {
         const found = catalog.keys.get(item.key)
-        if (found?.length === 1) used.set(item.key, found[0])
-        else issues.push({ ...item, why: found?.length ? '引用键重复' : '悬空引用' })
+        if (found?.length === 1) {
+          used.set(item.key, found[0])
+          usage.set(item.key, (usage.get(item.key) || 0) + 1)
+        } else issues.push({ ...item, why: found?.length ? '引用键重复' : '悬空引用' })
       }
       return { ...token, section: section.id, issues }
     })
@@ -186,6 +230,7 @@ export function analyze(w: Writing, catalog: Catalog) {
     byKey,
     issues,
     unused,
+    usage,
     unchecked,
     outside,
     incomplete,

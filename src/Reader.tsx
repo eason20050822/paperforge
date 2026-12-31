@@ -294,6 +294,7 @@ export function Reader({
   notify,
   hit,
   focus,
+  backToSearch,
   toggleFocus,
   remove,
 }: {
@@ -302,6 +303,7 @@ export function Reader({
   notify: Notify
   hit: Hit | null
   focus: boolean
+  backToSearch?: () => void
   toggleFocus: () => void
   config: AssistConfig
   attach: (file: File) => Promise<void>
@@ -362,6 +364,7 @@ export function Reader({
         <PdfView
           p={p}
           nav={nav}
+          backToSearch={backToSearch}
           focus={focus}
           toggleFocus={toggleFocus}
           notify={notify}

@@ -17,6 +17,7 @@ import {
   startWriting,
   evidenceText,
   evidenceChanged,
+  renameCitations,
   insertAt,
   groupsOf,
   validWriting,
@@ -185,6 +186,28 @@ describe('离线参考文献格式化', () => {
   })
 })
 describe('写作台 · 解析、核对与导出', () => {
+  it('精准修复组合引用，只替换失败键，保留页码、代码和引用语法', () => {
+    const s = '补充😀[ @cn, p. 4; @ old , pp. 9–13, @en]。\\cite[p. 7]{ cn, old, en }。\\cite{}'
+    const tokens = tokenize(s)
+    expect(tokens).toHaveLength(3)
+    for (const t of tokens)
+      for (const { key, start, end } of t.slots) expect(s.slice(start, end)).toBe(key)
+    const slot = tokens[0].slots[1]
+    expect(insertAt(s, '[@new]', slot.start, slot.end).text).toBe(s.replace(' old ', ' new '))
+    const last = tokens[2].slots[0]
+    expect(insertAt(s, '[@new]', last.start, last.end).text).toBe(s.replace('cite{}', 'cite{new}'))
+  })
+  it('改键仅处理真实引用，全节更新且不改写正文、前缀、代码或转义', () => {
+    const w = section('old [@old, p. 6; @old2] \\cite[附注 old]{old, newkey} `[@old]` \\[@old]')
+    w.sections.push({ ...newSection('old'), text: '\\cite{ old } [@old; @old]' })
+    const changed = renameCitations(w, 'old', 'rev:新')
+    expect(changed.sections[0].text).toBe(
+      'old [@rev:新, p. 6; @old2] \\cite[附注 old]{rev:新, newkey} `[@old]` \\[@old]',
+    )
+    expect(changed.sections[1].text).toBe('\\cite{ rev:新 } [@rev:新; @rev:新]')
+    expect(changed.sections[1].title).toBe('old')
+    expect(w.sections[0].text).not.toContain('rev:新')
+  })
   it('保留引用偏移，可定位两种语法、组引及页码，忽略代码和转义', () => {
     const text =
       '中文😀[@xu_2023, p. 4; @smith:2024]；\\cite[p. 3]{a,b}。`[@ignore]`\n```\n\\cite{example}\n```\n\\[@escaped]'

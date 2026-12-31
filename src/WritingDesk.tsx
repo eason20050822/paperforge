@@ -85,7 +85,7 @@ export function WritingDesk({ shared, saved, save, locate }: DeskProps) {
   const update = (changes: Partial<Writing>) => save({ ...w, ...changes })
   const change = (id: string, diff: Partial<Section>) =>
     update({ sections: w.sections.map((s) => (s.id === id ? { ...s, ...diff } : s)) })
-  function focus(id: string, start?: number, end?: number) {
+  function focus(id: string, start?: number, end?: number, marker = start) {
     switchTo('editor')
     activate(id)
     requestAnimationFrame(() => {
@@ -94,7 +94,7 @@ export function WritingDesk({ shared, saved, save, locate }: DeskProps) {
       el.focus({ preventScroll: true })
       const pos = start ?? el.value.length
       el.setSelectionRange(pos, end ?? pos)
-      const part = el.parentElement?.querySelector('[data-offset="' + pos + '"]')
+      const part = el.parentElement?.querySelector('[data-offset="' + marker + '"]')
       if (part) part.scrollIntoView({ block: 'center' })
       else {
         const viewport = el.closest('.section-list')
@@ -119,7 +119,8 @@ export function WritingDesk({ shared, saved, save, locate }: DeskProps) {
   }
   function repair(t: Located) {
     close()
-    focus(t.section, t.start, t.end)
+    const slot = t.slots.find((s) => t.issues.some((i) => i.key === s.key))
+    focus(t.section, slot?.start ?? t.start, slot?.end ?? t.end, t.start)
   }
   function review(r: Reference) {
     close()
@@ -396,7 +397,7 @@ export function WritingDesk({ shared, saved, save, locate }: DeskProps) {
           item={source}
           library={library}
           patch={patch}
-          used={a.usedIds.has(source.p.id)}
+          usage={a.usage.get(source.key) || 0}
           close={close}
         />
       )}

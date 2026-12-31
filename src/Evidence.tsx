@@ -316,14 +316,15 @@ export function KeyDialog({
   library,
   patch,
   close,
-  used,
+  usage,
 }: {
   item: Reference
   library: Catalog
   patch: Patch
   close: () => void
-  used: boolean
+  usage: number
 }) {
+  const [sync, setSync] = useState(true)
   const [key, change] = useState(item.key)
   const [meta, edit] = useState(false)
   const [pub, setPub] = useState<Publication>(item.p.publication || {})
@@ -339,6 +340,8 @@ export function KeyDialog({
     url: original.url,
   }
   const value = key.trim() || raw
+  const updating = usage > 0 && value !== item.key
+  const duplicate = (library.keys.get(item.key)?.length || 0) > 1
   const taken = library.keys.get(value)?.some((r) => r.p.id !== item.p.id)
   const error = taken
     ? '此键已有其他文献使用。'
@@ -356,12 +359,16 @@ export function KeyDialog({
             const trimmed = Object.entries(pub)
               .map(([k, v]) => [k, v.trim()])
               .filter(([, v]) => v)
-            patch(item.p, {
-              citekey: value === raw ? undefined : value,
-              publication: trimmed.length
-                ? (Object.fromEntries(trimmed) as Publication)
-                : undefined,
-            })
+            patch(
+              item.p,
+              {
+                citekey: value === raw ? undefined : value,
+                publication: trimmed.length
+                  ? (Object.fromEntries(trimmed) as Publication)
+                  : undefined,
+              },
+              updating && sync && !duplicate ? { from: item.key, to: value } : undefined,
+            )
             close()
           }
         }}
@@ -381,8 +388,14 @@ export function KeyDialog({
           <p className="conflict">{error}</p>
         ) : (
           <p className="subtle">
-            用于写作台和导出的 BibTeX，保留原始题录。{used && '文中既有引用需手动核对。'}
+            用于写作台和导出的 BibTeX，保留原始题录。{duplicate && '旧键对应多篇文献，请逐条核对。'}
           </p>
+        )}
+        {updating && !error && !duplicate && (
+          <label className="rename-citations">
+            <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} />
+            同步更新正文中的 {usage} 处引用
+          </label>
         )}
         <details
           className="publication"
@@ -397,7 +410,12 @@ export function KeyDialog({
                 value={pub.type || ''}
                 onChange={(e) => setPub({ ...pub, type: e.target.value as Publication['type'] })}
               >
-                <option value="">跟随题录 · {original.type}</option>
+                <option value="">
+                  原题录 ·{' '}
+                  {Object.hasOwn(publicationTypes, original.type)
+                    ? publicationTypes[original.type as keyof typeof publicationTypes]
+                    : original.type}
+                </option>
                 {Object.entries(publicationTypes).map(([value, name]) => (
                   <option key={value} value={value}>
                     {name}

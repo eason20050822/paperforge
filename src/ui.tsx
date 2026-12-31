@@ -2,7 +2,11 @@ import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 're
 import { Check, ChevronDown, Circle, CircleCheck, Clock3, Star, X } from 'lucide-react'
 import { highlightParts, statuses, type Paper, type Status } from './model'
 
-export type Patch = (p: Paper, changes: Partial<Paper>) => void
+export type Patch = (
+  p: Paper,
+  changes: Partial<Paper>,
+  rename?: { from: string; to: string },
+) => void
 export type Notify = (message: string) => void
 
 export function Icon({
