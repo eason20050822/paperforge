@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { readdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
+import { siteCache } from './scripts/site-cache'
 
 // Serve the same bytes on file:, localhost and Pages. PDF.js requests resources by filename.
 function resources(): Plugin {
@@ -44,36 +44,14 @@ function deliver(offline: boolean): Plugin {
         renameSync('standalone/index.html', 'standalone/PaperForge.html')
         return
       }
-      const paths = [
-        './',
-        './index.html',
-        ...readdirSync('dist/assets')
-          .sort()
-          .map((f) => './assets/' + f),
-      ]
-      const version = createHash('sha256')
-        .update(readFileSync('dist/index.html'))
-        .digest('hex')
-        .slice(0, 16)
-      writeFileSync(
-        'dist/sw.js',
-        `
-const prefix='paperforge-'+self.registration.scope+'-'
-const version=prefix+'${version}'
-const shell=${JSON.stringify(paths)}
-self.addEventListener('install', e=>e.waitUntil(caches.open(version).then(c=>c.addAll(shell)).then(()=>self.skipWaiting())))
-self.addEventListener('activate',e=>e.waitUntil((async()=>{
-  for (const key of await caches.keys()) if(key.startsWith(prefix)&&key!==version) await caches.delete(key)
-  await self.clients.claim()
-})()))
-self.addEventListener('fetch',e=>{
-  const url=new URL(e.request.url)
-  if(e.request.method!=='GET'||url.origin!==self.location.origin||
-     !shell.some(path=>new URL(path,self.registration.scope).pathname===url.pathname)) return
-  e.respondWith(caches.open(version).then(async c=>(await c.match(e.request,{ignoreSearch:true,ignoreVary:true}))||fetch(e.request)))
-})
-`,
+      const release = siteCache(
+        readFileSync('dist/index.html'),
+        new Map(
+          readdirSync('dist/assets').map((name) => [name, readFileSync(join('dist/assets', name))]),
+        ),
       )
+      const worker = readFileSync('scripts/site-worker.js', 'utf8')
+      writeFileSync('dist/sw.js', 'const release = ' + JSON.stringify(release) + '\n' + worker)
     },
   }
 }
