@@ -1,0 +1,7 @@
+node_modules
+tmp
+standalone
+dist
+test-results
+package-lock.json
+THIRD_PARTY_NOTICES.txt

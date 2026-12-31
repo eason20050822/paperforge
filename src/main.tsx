@@ -1,0 +1,715 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
+import {
+  ArrowDownToLine,
+  ArrowRight,
+  ArrowUpFromLine,
+  BookOpenText,
+  Check,
+  ChevronRight,
+  CircleAlert,
+  CloudOff,
+  Database,
+  FileOutput,
+  HardDrive,
+  History,
+  LibraryBig,
+  LoaderCircle,
+  Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Search,
+  Settings2,
+  Sun,
+  Table2,
+  X,
+} from 'lucide-react'
+import { SearchIndex, dateText, defaultColumns, sizeText, type Hit, type Paper } from './model'
+import { readPaper } from './pdf'
+import {
+  backup,
+  importBackup,
+  loadLibrary,
+  removePaper,
+  restore,
+  saveEdit,
+  savePaper,
+  type Preferences,
+} from './storage'
+import { download } from './export'
+import { Reader } from './Reader'
+import { Library, Matrix, type Shared } from './Collections'
+import { PrintReport, Publish } from './Publish'
+import { Icon, Logo, Mark, Modal, PdfIcon, type Patch } from './ui'
+import './style.css'
+import notices from '../THIRD_PARTY_NOTICES.txt?raw'
+
+const routes = [
+  { id: 'library', name: '文献库', icon: LibraryBig },
+  { id: 'reader', name: '精读工作台', icon: BookOpenText },
+  { id: 'matrix', name: '对比矩阵', icon: Table2 },
+  { id: 'publish', name: '导出中心', icon: FileOutput },
+]
+const path = () => location.hash.replace(/^#\/?/, '').split('/')
+function getStored<T>(key: string, initial: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(key) || 'null') ?? initial
+  } catch {
+    return initial
+  }
+}
+function GlobalSearch({
+  shared,
+  index,
+  close,
+  jump,
+}: {
+  shared: Shared
+  index: SearchIndex
+  close: () => void
+  jump: (hit: Hit) => void
+}) {
+  const [q, setQ] = useState('')
+  const [pos, setPos] = useState(0)
+  const [limit, setLimit] = useState(40)
+  const lookup = useMemo(() => new Map(shared.papers.map((p) => [p.id, p])), [shared.papers])
+  const results = useMemo(
+    () =>
+      q.trim()
+        ? index.search(q)
+        : shared.papers
+            .slice(0, 8)
+            .map((p) => ({
+              id: p.id,
+              field: 'title',
+              word: '',
+              snippet: p.authors,
+              label: p.year,
+            })),
+    [q, lookup, index],
+  )
+  useEffect(() => {
+    document.getElementById('hit' + pos)?.scrollIntoView({ block: 'nearest' })
+  }, [pos])
+  return (
+    <Modal className="search-modal" title="搜索文献与笔记" close={close}>
+      <label className="search-input">
+        <Search size={20} />
+        <input
+          data-focus
+          placeholder="标题、作者、标签、笔记或摘录"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value)
+            setPos(0)
+            setLimit(40)
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Enter' && results[pos]) jump(results[pos])
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              const i = Math.min(
+                results.length - 1,
+                Math.max(0, pos + (e.key === 'ArrowDown' ? 1 : -1)),
+              )
+              if (i >= limit) setLimit(limit + 40)
+              setPos(Math.max(i, 0))
+            }
+          }}
+        />
+        <kbd>Esc</kbd>
+      </label>
+      <p className="subtle mb-2">{q.trim() ? results.length + ' 篇匹配文献' : '文献库'}</p>
+      <div className="search-result">
+        {results.slice(0, limit).map((hit, i) => {
+          const p = lookup.get(hit.id)!
+          return (
+            <button
+              id={'hit' + i}
+              key={p.id}
+              className={pos === i ? 'pointed' : ''}
+              onClick={() => jump(hit)}
+            >
+              <PdfIcon />
+              <span>
+                <b>
+                  <Mark text={p.title} q={q} />
+                </b>
+                <small>
+                  {hit.label}　<Mark text={hit.snippet} q={q} />
+                </small>
+              </span>
+              <ArrowRight size={15} />
+            </button>
+          )
+        })}
+        {results.length > limit && (
+          <button className="link" onClick={() => setLimit(limit + 40)}>
+            显示更多匹配文献
+          </button>
+        )}
+        {!results.length && <div className="empty">没有匹配的文献。试试更短的关键词。</div>}
+      </div>
+    </Modal>
+  )
+}
+
+function App() {
+  const [papers, setPapers] = useState<Paper[]>([])
+  const [ready, setReady] = useState(false)
+  const [printing, setPrinting] = useState(false)
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true))
+    const after = () => setPrinting(false)
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    return () => {
+      window.removeEventListener('beforeprint', before)
+      window.removeEventListener('afterprint', after)
+    }
+  }, [])
+  const [trouble, setTrouble] = useState('')
+  const [pathParts, setPathParts] = useState(path)
+  const [history, setHistory] = useState<string[]>(() => getStored('recent', []))
+  const [prefs, setSettings] = useState<Preferences>(() =>
+    getStored('preferences', {
+      theme: 'light',
+      selection: ['trusted', 'domainkg', 'evalscope'],
+      columns: defaultColumns,
+      custom: [],
+      plan: '',
+    }),
+  )
+  const [nav, setNav] = useState(false)
+  const [compact, setCompact] = useState(() => getStored('compact', false))
+  const [focus, setFocus] = useState(false)
+  const [drag, setDrag] = useState(false)
+  const [modal, setModal] = useState<'search' | 'settings' | 'delete' | 'import' | null>(null)
+  const [deleting, setDeleting] = useState<Paper | null>(null)
+  const [hit, setHit] = useState<Hit | null>(null)
+  const [toast, setToast] = useState('')
+  const [busy, setBusy] = useState('')
+  const [pending, setPending] = useState(0)
+  const [issues, setIssues] = useState<string[]>([])
+  const [revision, setRevision] = useState(0)
+  const timer = useRef<number>(0)
+  const picker = useRef<HTMLInputElement>(null),
+    json = useRef<HTMLInputElement>(null)
+  const index = useRef(new SearchIndex())
+  const [page, id] = pathParts
+  const lookup = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers])
+  const recent = Array.from(new Set([...history, ...lookup.keys()]))
+    .map((k) => lookup.get(k))
+    .filter((p): p is Paper => !!p)
+  const current = lookup.get(id) || recent[0]
+  const route =
+    page === 'matrix' || page === 'publish' || page === 'library'
+      ? page
+      : current
+        ? 'reader'
+        : 'library'
+  const selected = prefs.selection.map((id) => lookup.get(id)).filter((p): p is Paper => !!p)
+  const dark = prefs.theme === 'dark'
+  const totalSize = papers.reduce((s, p) => s + p.size, 0)
+  function setPrefs(changes: Partial<Preferences>) {
+    setSettings((old) => ({ ...old, ...changes }))
+  }
+  function notify(msg: string) {
+    setToast(msg)
+    clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setToast(''), 2650)
+  }
+  async function refresh() {
+    const all = await loadLibrary()
+    index.current = new SearchIndex()
+    all.forEach((p) => index.current.put(p))
+    setPapers(all)
+    setReady(true)
+  }
+  useEffect(() => {
+    refresh().catch((e) =>
+      setTrouble('本地库打开失败。请确认浏览器允许 IndexedDB 存储。' + e.message),
+    )
+    const routeChange = () => {
+      setPathParts(path())
+      setFocus(false)
+      setNav(false)
+      setModal(null)
+    }
+    window.addEventListener('hashchange', routeChange)
+    return () => window.removeEventListener('hashchange', routeChange)
+  }, [])
+  useEffect(() => {
+    if (ready && current && route === 'reader') {
+      const recentIds = [current.id, ...history.filter((k) => k !== current.id)].slice(0, 20)
+      setHistory(recentIds)
+      localStorage.setItem('recent', JSON.stringify(recentIds))
+    }
+    document.title =
+      (route === 'reader' && current ? current.title : routes.find((x) => x.id === route)?.name) +
+      ' · PaperForge'
+  }, [route, current?.id, ready, current?.title])
+  useEffect(() => {
+    document.documentElement.dataset.theme = prefs.theme
+    localStorage.setItem('preferences', JSON.stringify(prefs))
+  }, [prefs])
+  useEffect(() => {
+    localStorage.setItem('compact', JSON.stringify(compact))
+  }, [compact])
+  useEffect(() => {
+    function shortcuts(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        if (!busy) {
+          setModal('search')
+          setNav(false)
+        }
+      } else if (e.key === 'Escape') setNav(false)
+    }
+    window.addEventListener('keydown', shortcuts)
+    return () => window.removeEventListener('keydown', shortcuts)
+  }, [busy])
+  useEffect(() => {
+    if (!pending && !trouble) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [pending, trouble])
+  const patch: Patch = (p, changes) => {
+    const next = { ...p, ...changes, updated: Math.max(p.updated + 1, Date.now()) }
+    index.current.put(next)
+    setPapers((old) => old.map((x) => (x.id === p.id ? next : x)))
+    setPending((x) => x + 1)
+    saveEdit(next)
+      .catch(() => setTrouble('保存失败，请检查浏览器剩余空间并导出备份。'))
+      .finally(() => setPending((x) => x - 1))
+  }
+  function go(to: string) {
+    if (location.hash !== '#/' + to) window.history.pushState(null, '', '#/' + to)
+    setPathParts(path())
+    setHit(null)
+    setFocus(false)
+    setNav(false)
+    setModal(null)
+  }
+  function open(p: Paper) {
+    go('reader/' + p.id)
+  }
+  function remove(p: Paper) {
+    setDeleting(p)
+    setModal('delete')
+  }
+  async function confirmDelete() {
+    if (!deleting) return
+    const id = deleting.id
+    try {
+      await removePaper(id)
+      index.current.delete(id)
+      setPapers((ps) => ps.filter((p) => p.id !== id))
+      setPrefs({ selection: prefs.selection.filter((x) => x !== id) })
+      if (route === 'reader' && id === current?.id) go('library')
+      setModal(null)
+      notify('已从本地文献库删除')
+    } catch {
+      notify('删除失败')
+    }
+  }
+  async function addFiles(files: File[]) {
+    if (!files.length || busy) return
+    const done: Paper[] = [],
+      errors: string[] = []
+    const batchTime = Date.now()
+    setModal(null)
+    for (const [i, file] of files.entries()) {
+      if (!/\.pdf$/i.test(file.name)) {
+        errors.push(file.name + ' · 请选择 PDF 文件')
+        continue
+      }
+      setBusy('正在导入 ' + (i + 1) + ' / ' + files.length + ' · ' + file.name)
+      try {
+        const p = await readPaper(file)
+        // Keep the order chosen by the user, including after reloading or restoring.
+        p.added = batchTime - i
+        await savePaper(p, file)
+        done.push(p)
+        index.current.put(p)
+      } catch (e) {
+        const name = (e as Error).name
+        errors.push(
+          file.name +
+            ' · ' +
+            (name === 'PasswordException'
+              ? '请先解除 PDF 密码保护'
+              : name === 'QuotaExceededError'
+                ? '本地存储空间不足'
+                : 'PDF 损坏或无法读取'),
+        )
+      }
+    }
+    setBusy('')
+    if (done.length) {
+      setPapers((old) => [...done, ...old])
+      if (done.length > 1) {
+        setPrefs({ selection: done.map((p) => p.id) })
+        go('library')
+      } else open(done[0])
+      notify('已导入 ' + done.length + ' 篇文献')
+    }
+    if (errors.length) {
+      setIssues(errors)
+      setModal('import')
+    }
+  }
+  async function saveBackup() {
+    setModal(null)
+    setBusy('正在整理本地备份…')
+    try {
+      download('PaperForge-' + dateText(Date.now()) + '.json', await backup(papers, prefs))
+      notify('整库备份已生成')
+    } catch {
+      notify('备份失败，请检查存储空间')
+    } finally {
+      setBusy('')
+    }
+  }
+  async function loadBackup(file: File) {
+    setModal(null)
+    setBusy('正在校验备份…')
+    try {
+      const { entries, preferences, positions } = await importBackup(file)
+      const same = entries.filter((x) => lookup.has(x.p.id)).length
+      if (
+        same &&
+        !confirm(
+          '备份包含 ' +
+            entries.length +
+            ' 篇文献，恢复会覆盖 ' +
+            same +
+            ' 篇相同 ID 的记录和当前设置。其他文献将保留。继续恢复？',
+        )
+      )
+        return
+      await restore(entries, positions)
+      setSettings(preferences)
+      await refresh()
+      setRevision((x) => x + 1)
+      go('library')
+      setTrouble('')
+      notify('已恢复 ' + entries.length + ' 篇文献')
+    } catch {
+      setIssues(['无法恢复此备份。请检查文件格式、PDF 数据及浏览器剩余空间。'])
+      setModal('import')
+    } finally {
+      setBusy('')
+    }
+  }
+  if (!ready)
+    return (
+      <div className="startup">
+        <Logo />
+        <p>{trouble || '正在打开本地文献库…'}</p>
+      </div>
+    )
+  const shared: Shared = { papers, selected, prefs, setPrefs, open, patch, notify }
+  const close = () => setModal(null)
+  const chooseFiles = () => picker.current?.click()
+  const pageTitle = routes.find((r) => r.id === route)!.name
+  return (
+    <>
+      <div
+        className={
+          'app ' + (nav ? 'nav-open ' : '') + (compact ? 'compact ' : '') + (focus ? 'focused' : '')
+        }
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault()
+            setDrag(true)
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.relatedTarget) setDrag(false)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDrag(false)
+          void addFiles(Array.from(e.dataTransfer.files))
+        }}
+      >
+        <input
+          ref={picker}
+          type="file"
+          hidden
+          multiple
+          accept=".pdf,application/pdf"
+          aria-label="选择 PDF 文件"
+          onChange={(e) => {
+            void addFiles(Array.from(e.target.files || []))
+            e.target.value = ''
+          }}
+        />
+        <input
+          ref={json}
+          type="file"
+          hidden
+          accept=".json,application/json"
+          aria-label="选择 JSON 备份"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) void loadBackup(f)
+            e.target.value = ''
+          }}
+        />
+        {nav && <div className="nav-dim" onClick={() => setNav(false)} />}
+        <aside className="rail">
+          <div className="brand-row">
+            <Logo />
+            <Icon label="收起侧栏" className="collapse-nav" onClick={() => setCompact(true)}>
+              <PanelLeftClose />
+            </Icon>
+            <Icon label="关闭导航" className="mobile-icon" onClick={() => setNav(false)}>
+              <X />
+            </Icon>
+          </div>
+          <nav>
+            {routes.map(({ id, name, icon: Glyph }) => (
+              <button
+                key={id}
+                className={route === id ? 'active' : ''}
+                onClick={() => go(id === 'reader' && current ? 'reader/' + current.id : id)}
+              >
+                <Glyph />
+                {name}
+                {id === 'library' && <span>{papers.length}</span>}
+              </button>
+            ))}
+          </nav>
+          <div className="recent-title">
+            <span>最近阅读</span>
+            <Icon label="查看全部文献" onClick={() => go('library')}>
+              <ChevronRight />
+            </Icon>
+          </div>
+          <div className="recent-list">
+            {recent.slice(0, 8).map((p) => (
+              <button
+                className={
+                  'recent ' + (route === 'reader' && p.id === current?.id ? 'current' : '')
+                }
+                key={p.id}
+                title={p.title}
+                onClick={() => open(p)}
+              >
+                <PdfIcon />
+                <span>
+                  <b>{p.title}</b>
+                  <small>
+                    {p.authors.split(',')[0] || '作者待补充'}
+                    {p.authors.includes(',') ? ' et al.' : ''}
+                    {p.year ? ' · ' + p.year : ''}
+                  </small>
+                </span>
+              </button>
+            ))}
+          </div>
+          <button className="storage-btn" onClick={() => setModal('settings')}>
+            <Database size={18} />
+            <span>
+              数据与备份<small>本地存储 · {sizeText(totalSize)}</small>
+            </span>
+            <ChevronRight className="ml-auto" size={15} />
+          </button>
+        </aside>
+        <div className="workspace">
+          <header className="topbar">
+            <Icon label="打开导航" className="mobile-icon" onClick={() => setNav(true)}>
+              <Menu />
+            </Icon>
+            {compact && (
+              <Icon label="展开侧栏" className="expand" onClick={() => setCompact(false)}>
+                <PanelLeftOpen />
+              </Icon>
+            )}
+            <span className="mobile-name">{pageTitle}</span>
+            <button className="global" aria-label="全局搜索" onClick={() => setModal('search')}>
+              <Search size={17} />
+              <span>搜索文献、笔记或摘录</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <div className="top-actions">
+              <span className={'saved ' + (trouble ? 'danger' : '')}>
+                {trouble ? (
+                  <CircleAlert />
+                ) : pending ? (
+                  <LoaderCircle className="spin" />
+                ) : (
+                  <Check />
+                )}
+                {trouble ? '保存失败' : pending ? '保存中' : '已保存到本地'}
+              </span>
+              <Icon
+                label={dark ? '切换亮色模式' : '切换暗色模式'}
+                onClick={() => setPrefs({ theme: dark ? 'light' : 'dark' })}
+              >
+                {dark ? <Sun /> : <Moon />}
+              </Icon>
+              <Icon label="设置与备份" className="settings" onClick={() => setModal('settings')}>
+                <Settings2 />
+              </Icon>
+              <i className="sep" />
+              <button className="btn primary import" onClick={chooseFiles}>
+                <Plus />
+                导入 PDF
+              </button>
+            </div>
+          </header>
+          {trouble && <div className="warning">{trouble}</div>}
+          <main>
+            {route === 'reader' && current ? (
+              <Reader
+                key={current.id + revision}
+                p={current}
+                hit={hit?.id === current.id ? hit : null}
+                patch={patch}
+                notify={notify}
+                focus={focus}
+                toggleFocus={() => setFocus(!focus)}
+                remove={() => remove(current)}
+              />
+            ) : route === 'matrix' ? (
+              <Matrix shared={shared} />
+            ) : route === 'publish' ? (
+              <Publish shared={shared} />
+            ) : (
+              <Library shared={shared} chooseFiles={chooseFiles} remove={remove} />
+            )}
+          </main>
+        </div>
+        {modal === 'search' && (
+          <GlobalSearch
+            shared={shared}
+            index={index.current}
+            close={close}
+            jump={(h) => {
+              go('reader/' + h.id)
+              setHit(h)
+            }}
+          />
+        )}
+        {modal === 'settings' && (
+          <Modal title="数据与备份" close={close}>
+            <div className="settings-body">
+              <div className="storage-info">
+                <HardDrive />
+                <div>
+                  <h3>本地文献库</h3>
+                  <p>
+                    {papers.length} 篇文献 · PDF 共 {sizeText(totalSize)}
+                  </p>
+                </div>
+              </div>
+              <p>
+                PDF
+                和笔记只保存在当前浏览器。切换设备、浏览器或打开方式前，请先下载整库备份。清除站点数据会移除本地文献。
+              </p>
+              <div className="actions">
+                <button className="btn primary" onClick={saveBackup}>
+                  <ArrowDownToLine />
+                  导出整库 JSON
+                </button>
+                <button className="btn" onClick={() => json.current?.click()}>
+                  <ArrowUpFromLine />
+                  导入备份
+                </button>
+              </div>
+              <hr />
+              <h3>
+                <History size={17} />
+                阅读记录
+              </h3>
+              <p>
+                备份含 PDF 原件、精读卡片、摘录与矩阵设置。导入时会合并文献，ID
+                相同的记录在确认后覆盖。
+              </p>
+              <h3>
+                <CloudOff size={17} />
+                离线阅读
+              </h3>
+              <p>所有处理均在本机完成。示例研究使用虚构题录和模拟数据，不能作为正式参考文献。</p>
+              <button
+                className="link"
+                onClick={() =>
+                  download('PaperForge-licenses.txt', new Blob([notices], { type: 'text/plain' }))
+                }
+              >
+                开源许可与第三方声明
+              </button>
+            </div>
+          </Modal>
+        )}
+        {modal === 'delete' && deleting && (
+          <Modal title="删除这篇文献？" close={close}>
+            <p className="my-4 break-words">{deleting.title}</p>
+            <p className="subtle">PDF、精读笔记和摘录将从本地一并删除。</p>
+            <footer>
+              <button className="btn" onClick={close}>
+                取消
+              </button>
+              <button className="btn destructive" onClick={confirmDelete}>
+                确认删除
+              </button>
+            </footer>
+          </Modal>
+        )}
+        {modal === 'import' && (
+          <Modal title="导入未完成" close={close}>
+            {issues.map((msg, i) => (
+              <p key={i} className="my-4">
+                {msg}
+              </p>
+            ))}
+            <footer>
+              <button className="btn" onClick={close}>
+                关闭提示
+              </button>
+            </footer>
+          </Modal>
+        )}
+        {drag && (
+          <div className="dropzone">
+            <ArrowDownToLine size={32} />
+            松开以导入本地 PDF
+          </div>
+        )}
+        {busy && (
+          <div className="busy">
+            <LoaderCircle className="spin" />
+            {busy}
+          </div>
+        )}
+        {toast && (
+          <div role="status" className="toast">
+            {toast}
+          </div>
+        )}
+      </div>
+      {(printing || route === 'publish') && (
+        <PrintReport
+          ps={route === 'reader' && current ? [current] : selected}
+          cols={prefs.columns}
+        />
+      )}
+    </>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)
+if (import.meta.env.PROD && location.protocol !== 'file:' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}))
+}

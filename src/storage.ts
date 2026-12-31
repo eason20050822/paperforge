@@ -1,0 +1,314 @@
+import { openDB, type DBSchema } from 'idb'
+import examples from './examples.json'
+import { decode, exampleBlob, openPDF, readPage } from './pdf'
+import {
+  columns,
+  keys,
+  makeBib,
+  colors,
+  statuses,
+  type Paper,
+  type Status,
+  type Column,
+} from './model'
+
+interface Library extends DBSchema {
+  papers: { key: string; value: Paper }
+  files: { key: string; value: Blob }
+  settings: { key: string; value: unknown }
+}
+const db = openDB<Library>('PaperForge', 1, {
+  upgrade(d) {
+    d.createObjectStore('papers', { keyPath: 'id' })
+    d.createObjectStore('files')
+    d.createObjectStore('settings')
+  },
+})
+// IndexedDB can abort an unfinished transaction during navigation. Keep only the
+// uncommitted edits in a short-lived journal; PDF bytes never enter localStorage.
+const journalKey = 'paperforge.pending.'
+const outstanding = new Map<string, Paper>()
+function clearIfCurrent(p: Paper) {
+  try {
+    const key = journalKey + p.id
+    const item = localStorage.getItem(key)
+    if (item && JSON.parse(item).updated === p.updated) localStorage.removeItem(key)
+  } catch {
+    /* IndexedDB still works when Web Storage is disabled. */
+  }
+}
+function journal() {
+  for (const p of outstanding.values()) {
+    try {
+      localStorage.setItem(journalKey + p.id, JSON.stringify(p))
+    } catch {
+      /* Keep the tab warning if storage is full. */
+    }
+  }
+}
+window.addEventListener('pagehide', journal)
+window.addEventListener('beforeunload', journal)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) journal()
+})
+
+export async function saveEdit(p: Paper) {
+  outstanding.set(p.id, p)
+  await savePaper(p)
+  if (outstanding.get(p.id) === p) {
+    outstanding.delete(p.id)
+    clearIfCurrent(p)
+  }
+}
+export async function loadLibrary() {
+  const d = await db
+  if (!(await d.get('settings', 'initialized'))) {
+    const records = examples.map((x, i) => {
+      const {
+        id,
+        title,
+        authors,
+        year,
+        venue,
+        tags,
+        rating,
+        question,
+        method,
+        data,
+        metrics,
+        innovation,
+        limits,
+      } = x
+      const pdf = exampleBlob(id)
+      const p: Paper = {
+        id,
+        title,
+        authors,
+        year,
+        venue,
+        tags,
+        rating,
+        question,
+        method,
+        data,
+        metrics,
+        innovation,
+        limits,
+        status: x.status as Status,
+        added: Date.now() - i * 60000,
+        updated: Date.now() - i * 60000,
+        sample: true,
+        extra: {},
+        size: pdf.size,
+        pages: 4,
+        firstPage: '',
+        bibtex: '',
+        finished: x.status === '已吃透' ? Date.now() : undefined,
+        excerpts: [
+          { id: 'a', color: colors[0], page: 1, text: x.quote },
+          { id: 'b', color: colors[1], page: 3, text: x.finding },
+        ],
+      }
+      p.bibtex = makeBib(p)
+      return { p, pdf }
+    })
+    for (const { p, pdf } of records) {
+      const t = openPDF(await pdf.arrayBuffer())
+      try {
+        p.firstPage = await readPage(await t.promise, 1)
+      } finally {
+        await t.destroy()
+      }
+    }
+    const tx = d.transaction(['papers', 'files', 'settings'], 'readwrite')
+    if (!(await tx.objectStore('settings').get('initialized'))) {
+      for (const { p, pdf } of records) {
+        void tx.objectStore('papers').put(p)
+        void tx.objectStore('files').put(pdf, p.id)
+      }
+      void tx.objectStore('settings').put(true, 'initialized')
+    }
+    await tx.done
+  }
+  const all = await d.getAll('papers')
+  for (const [i, p] of all.entries()) {
+    let cached: Paper | undefined
+    try {
+      const item = localStorage.getItem(journalKey + p.id)
+      if (!item) continue
+      cached = JSON.parse(item)
+      if (!cached || cached.id !== p.id) continue
+      validate(cached)
+    } catch {
+      continue
+    }
+    if (cached.updated >= p.updated) {
+      await savePaper(cached)
+      all[i] = cached
+    }
+    clearIfCurrent(cached)
+  }
+  return all.sort((a, b) => b.added - a.added)
+}
+export async function savePaper(p: Paper, file?: Blob) {
+  const tx = (await db).transaction(['papers', 'files'], 'readwrite')
+  void tx.objectStore('papers').put(p)
+  if (file) void tx.objectStore('files').put(file, p.id)
+  await tx.done
+}
+export async function removePaper(id: string) {
+  const tx = (await db).transaction(['papers', 'files'], 'readwrite')
+  void tx.objectStore('papers').delete(id)
+  void tx.objectStore('files').delete(id)
+  await tx.done
+  outstanding.delete(id)
+  localStorage.removeItem(journalKey + id)
+  localStorage.removeItem('page-' + id)
+}
+export async function getPDF(id: string) {
+  const blob = await (await db).get('files', id)
+  if (!blob) throw Error('本地 PDF 不存在')
+  return blob
+}
+function base64(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const fr = new FileReader()
+    fr.onload = () => resolve((fr.result as string).split(',')[1])
+    fr.onerror = () => reject(fr.error)
+    fr.readAsDataURL(blob)
+  })
+}
+export interface Preferences {
+  columns: Column[]
+  custom: Column[]
+  selection: string[]
+  theme: 'dark' | 'light'
+  plan: string
+}
+export async function backup(ps: Paper[], preferences: Preferences) {
+  const positions = Object.fromEntries(
+    ps.map((p) => [p.id, Number(localStorage.getItem('page-' + p.id)) || 1]),
+  )
+  const parts: BlobPart[] = [
+    '{"format":"PaperForge","version":1,"preferences":',
+    JSON.stringify(preferences),
+    ',"positions":',
+    JSON.stringify(positions),
+    ',"entries":[',
+  ]
+  for (const [i, p] of ps.entries()) {
+    if (i) parts.push(',')
+    parts.push(
+      new Blob([
+        '{"paper":',
+        JSON.stringify(p),
+        ',"pdf":"',
+        await base64(await getPDF(p.id)),
+        '"}',
+      ]),
+    )
+  }
+  parts.push(']}')
+  return new Blob(parts, { type: 'application/json' })
+}
+export function validate(p: Paper) {
+  const valid =
+    p &&
+    typeof p.id === 'string' &&
+    /^[a-z0-9-]+$/i.test(p.id) &&
+    [...keys, 'title', 'authors', 'venue', 'year', 'firstPage'].every(
+      (k) => typeof p[k as keyof Paper] === 'string',
+    ) &&
+    Array.isArray(p.tags) &&
+    p.tags.every((t) => typeof t === 'string') &&
+    statuses.includes(p.status) &&
+    Number.isInteger(p.pages) &&
+    p.pages >= 1 &&
+    Number.isInteger(p.rating) &&
+    p.rating >= 0 &&
+    p.rating <= 5 &&
+    Number.isFinite(p.updated) &&
+    Number.isFinite(p.added) &&
+    typeof p.extra === 'object' &&
+    p.extra &&
+    Object.values(p.extra).every((v) => typeof v === 'string') &&
+    Array.isArray(p.excerpts) &&
+    p.excerpts.every(
+      (e) =>
+        typeof e.id === 'string' &&
+        typeof e.text === 'string' &&
+        colors.includes(e.color) &&
+        Number.isInteger(e.page) &&
+        e.page >= 1 &&
+        e.page <= p.pages &&
+        (!e.rects ||
+          (Array.isArray(e.rects) &&
+            e.rects.every((r) => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite)))),
+    )
+  if (!valid) throw Error('备份中的论文信息不完整')
+}
+export async function importBackup(file: File) {
+  const data = JSON.parse(await file.text())
+  if (data.format !== 'PaperForge' || data.version !== 1 || !Array.isArray(data.entries))
+    throw Error('无法识别的备份文件')
+  const entries: { p: Paper; pdf: Blob }[] = []
+  const ids = new Set<string>()
+  for (const item of data.entries) {
+    const p: Paper = item.paper
+    validate(p)
+    if (ids.has(p.id)) throw Error('备份含重复记录')
+    ids.add(p.id)
+    const pdf = new Blob([decode(item.pdf)], { type: 'application/pdf' })
+    const t = openPDF(await pdf.arrayBuffer())
+    try {
+      const doc = await t.promise
+      if (doc.numPages !== p.pages) throw Error('PDF 页数不一致')
+      await doc.getPage(1)
+    } finally {
+      await t.destroy()
+    }
+    entries.push({ p: { ...p, size: pdf.size }, pdf })
+  }
+  const preferences = data.preferences as Preferences
+  if (
+    !preferences ||
+    !Array.isArray(preferences.selection) ||
+    !Array.isArray(preferences.columns) ||
+    !Array.isArray(preferences.custom) ||
+    ![...preferences.columns, ...preferences.custom].every(
+      (x) => x && typeof x.label === 'string' && typeof x.key === 'string',
+    ) ||
+    !preferences.selection.every((id) => typeof id === 'string') ||
+    !preferences.columns.length ||
+    !preferences.columns.every(
+      (c) => Object.hasOwn(columns, c.key) || preferences.custom.some((v) => v.key === c.key),
+    ) ||
+    !preferences.custom.every((c) => /^extra-[a-z0-9-]+$/i.test(c.key) && c.label.length <= 40) ||
+    typeof preferences.plan !== 'string' ||
+    !['dark', 'light'].includes(preferences.theme)
+  )
+    throw Error('备份设置无效')
+  const positions = Object.fromEntries(
+    entries.map(({ p }) => {
+      const page = data.positions?.[p.id]
+      return [p.id, Number.isInteger(page) && page >= 1 && page <= p.pages ? page : 1]
+    }),
+  )
+  return { entries, preferences, positions }
+}
+export async function restore(
+  entries: { p: Paper; pdf: Blob }[],
+  positions: Record<string, number>,
+) {
+  const tx = (await db).transaction(['papers', 'files'], 'readwrite')
+  for (const { p, pdf } of entries) {
+    void tx.objectStore('papers').put(p)
+    void tx.objectStore('files').put(pdf, p.id)
+  }
+  await tx.done
+  for (const { p } of entries) {
+    outstanding.delete(p.id)
+    localStorage.removeItem(journalKey + p.id)
+    localStorage.setItem('page-' + p.id, String(positions[p.id]))
+  }
+}

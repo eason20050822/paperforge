@@ -1,0 +1,41 @@
+{
+  "name": "paperforge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "screenshot": "node scripts/capture.mjs",
+    "licenses": "node scripts/licenses.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build",
+    "build:offline": "vite build --mode standalone",
+    "preview": "vite preview --host 127.0.0.1",
+    "e2e": "playwright test",
+    "check": "npm run typecheck && npm test && npm run build && npm run build:offline && npm run e2e"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.2",
+    "idb": "^8.0.3",
+    "lucide-react": "^0.562.0",
+    "pdfjs-dist": "^5.4.624",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.0",
+    "@tailwindcss/vite": "^4.1.18",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.2",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.1.18",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0",
+    "vite-plugin-singlefile": "^2.3.0",
+    "vitest": "^4.0.16"
+  }
+}

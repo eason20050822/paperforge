@@ -1,0 +1,468 @@
+@media (min-width: 1141px) {
+  .app.compact .rail {
+    display: none;
+  }
+}
+@media (max-width: 1320px) {
+  .pdf-toolbar {
+    padding: 0 12px;
+  }
+  .tool-group {
+    gap: 1px;
+  }
+  .tool-group .sep {
+    margin: 0 4px;
+  }
+  .note-tabs > button:not(.icon):first-child {
+    margin-right: 14px;
+  }
+  .note-tabs > button:not(.icon) {
+    gap: 6px;
+  }
+  .notes {
+    --pad: 20px;
+  }
+  .byline {
+    font-size: 11.8px;
+  }
+  .recent {
+    gap: 9px;
+    padding: 11px 8px;
+  }
+}
+@media (max-height: 885px) and (min-width: 861px) {
+  :root {
+    --bar: 59px;
+    --toolbar: 50px;
+  }
+  .rail nav button {
+    height: 36px;
+  }
+  .rail nav {
+    padding: 7px 0 12px;
+    gap: 3px;
+  }
+  .recent-title {
+    padding-top: 10px;
+    padding-bottom: 5px;
+  }
+  .recent {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .recent small {
+    margin-top: 3px;
+  }
+  .storage-btn {
+    padding-top: 10px;
+    margin-top: 3px;
+  }
+  .title-block {
+    padding: 17px 0;
+  }
+  .note-block {
+    padding: 15px 0 13px;
+  }
+  .note-block label {
+    margin-bottom: 6px;
+  }
+  .tags {
+    margin-top: 12px;
+  }
+}
+@media (max-width: 1140px) {
+  :root {
+    --rail: 255px;
+    --note-width: clamp(335px, 37vw, 394px);
+  }
+  .rail {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 91;
+    display: none;
+  }
+  .nav-open .rail {
+    display: flex;
+  }
+  .nav-dim {
+    position: fixed;
+    inset: 0;
+    background: #14152655;
+    z-index: 90;
+    display: block;
+  }
+  .mobile-icon {
+    display: inline-grid;
+  }
+  .expand,
+  .collapse-nav {
+    display: none;
+  }
+  .topbar {
+    padding: 0 19px;
+    gap: 12px;
+  }
+  .global {
+    width: 41%;
+  }
+  .tool-group .icon {
+    width: 29px;
+  }
+  .tool-group {
+    gap: 0;
+  }
+  .byline {
+    font-size: 12px;
+  }
+  .section-page {
+    gap: 18px;
+  }
+  .notes {
+    --pad: 19px;
+  }
+  .note-tabs > button:not(.icon):first-child {
+    margin-right: 11px;
+  }
+  .note-tabs .icon {
+    width: 29px;
+  }
+  .note-tabs > button:not(.icon) {
+    font-size: 13px;
+  }
+}
+@media (max-width: 925px) {
+  .wide-tool {
+    display: none;
+  }
+  .saved {
+    display: none;
+  }
+  .section-head h1 {
+    font-size: 23px;
+  }
+}
+@media (max-width: 860px) {
+  :root {
+    --bar: 57px;
+    --toolbar: 48px;
+  }
+  .reader {
+    display: flex;
+    flex-direction: column;
+  }
+  .mobile-tabs {
+    display: flex;
+    height: 43px;
+    align-items: center;
+    justify-content: center;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+    gap: 55px;
+  }
+  .mobile-tabs button {
+    font-size: 13.5px;
+  }
+  .app.focused .reader .mobile-tabs,
+  .app.focused .reader .notes {
+    display: none;
+  }
+  .mobile-notes .viewer,
+  .mobile-pdf .notes {
+    display: none;
+  }
+  .notes {
+    flex: 1;
+    border: 0;
+    min-height: 0;
+    --pad: 22px;
+  }
+  .note-tabs > button:not(.icon):first-child {
+    margin-right: 18px;
+  }
+  .wide-tool {
+    display: inline-grid;
+  }
+  .global {
+    width: 52%;
+  }
+  .tags .tag button {
+    display: inline-flex;
+  }
+  .export-inner {
+    display: block;
+    overflow: visible;
+  }
+  .export-opts {
+    width: 100%;
+    margin-bottom: 20px;
+  }
+  .export-opts h3 {
+    margin: 10px 0 4px;
+  }
+  .export-opts textarea {
+    min-height: 70px;
+  }
+  .export-opts p {
+    margin: 6px 0;
+  }
+  .preview,
+  .draft {
+    height: auto;
+    max-height: none;
+    min-height: 300px;
+  }
+}
+@media (max-width: 635px) {
+  :root {
+    --bar: 55px;
+    --toolbar: 46px;
+  }
+  .mobile-name {
+    display: block;
+    white-space: nowrap;
+    font-weight: 650;
+    font-size: 15px;
+  }
+  .topbar {
+    gap: 7px;
+    padding: 0 12px;
+  }
+  .topbar .icon,
+  .topbar .global {
+    width: 31px;
+    min-width: 31px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    justify-content: center;
+    background: transparent;
+    color: var(--copy);
+  }
+  .global {
+    margin-left: auto;
+  }
+  .global span,
+  .global kbd,
+  .top-actions .settings,
+  .top-actions .sep,
+  .wide-tool,
+  .tool-group .sep {
+    display: none;
+  }
+  .top-actions {
+    margin-left: 0;
+    gap: 9px;
+  }
+  .import {
+    font-size: 12.5px;
+    min-height: 32px;
+    height: 32px;
+    padding: 5px 10px;
+    gap: 4px;
+  }
+  .import svg {
+    width: 15px;
+    height: 15px;
+  }
+  .pdf-toolbar {
+    padding: 0 9px;
+  }
+  .tool-group .icon {
+    width: 29px;
+  }
+  .tool-group .icon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .page-no {
+    width: 28px;
+    height: 25px;
+  }
+  .page-count,
+  .page-no,
+  .scale {
+    font-size: 12px;
+  }
+  .scale {
+    min-width: 37px;
+  }
+  .page-scroll {
+    padding-top: 14px;
+  }
+  .notes {
+    --pad: 18px;
+  }
+  .paper-title {
+    font-size: 17px;
+  }
+  .title-block {
+    padding: 18px 0;
+  }
+  .note-block {
+    padding: 15px 0 13px;
+  }
+  .note-tabs > button:not(.icon) {
+    font-size: 13.5px;
+  }
+  .modal > div {
+    padding: 17px;
+  }
+  .modal h2 {
+    font-size: 16px;
+  }
+  .search-modal {
+    margin-top: 6vh;
+  }
+  .section-page {
+    padding: 21px 15px 15px;
+    gap: 16px;
+  }
+  .section-head {
+    gap: 14px;
+  }
+  .section-head h1 {
+    font-size: 21px;
+  }
+  .section-head p {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+  .section-page .btn,
+  .modal .btn {
+    font-size: 12px;
+    min-height: 34px;
+    padding: 6px 10px;
+    gap: 5px;
+  }
+  .actions {
+    gap: 7px;
+  }
+  .split-button .icon {
+    width: 25px;
+    height: 34px;
+  }
+  .filters {
+    gap: 7px;
+    width: 100%;
+  }
+  .filter-query {
+    width: 100%;
+    height: 34px;
+  }
+  .filter-query input {
+    flex: 1;
+    width: 100%;
+  }
+  .filters select {
+    font-size: 12px;
+    height: 32px;
+    max-width: 118px;
+    padding: 0 6px;
+  }
+  .toolbar {
+    gap: 10px;
+  }
+  .table-shell {
+    min-height: 285px;
+    flex: 1;
+  }
+  .matrix-table tr > :first-child {
+    min-width: 119px;
+    width: 119px;
+    max-width: 119px;
+  }
+  .matrix-table td,
+  .matrix-table th {
+    padding: 11px;
+    min-width: 172px;
+    font-size: 12px;
+  }
+  .matrix-table td:first-child {
+    font-size: 12px;
+  }
+  .table-foot {
+    font-size: 11px;
+    margin-top: -5px;
+  }
+  .library-table .paper-link svg,
+  .pick-row > .status {
+    display: none;
+  }
+  .library-table td:nth-child(2) {
+    min-width: 230px;
+  }
+  .library-table td,
+  .library-table th {
+    padding: 12px 9px;
+  }
+  .pick-row {
+    gap: 10px;
+    padding: 10px 5px;
+  }
+  .picker footer span {
+    display: none;
+  }
+  .picker .link {
+    font-size: 12px;
+  }
+  .publish-tabs {
+    gap: 0;
+    justify-content: space-between;
+    height: 39px;
+  }
+  .publish-tabs button {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .publish-tabs button svg {
+    width: 14px;
+    height: 14px;
+  }
+  .export-opts {
+    font-size: 12px;
+  }
+  .cover h1 {
+    font-size: 23px;
+  }
+  .cover button {
+    font-size: 14px;
+    gap: 9px;
+  }
+  .draft {
+    font-size: 13px;
+    padding: 13px;
+  }
+}
+@media (max-width: 365px) {
+  .mobile-name {
+    font-size: 13px;
+  }
+  .tool-group .icon {
+    width: 25px;
+  }
+  .top-actions,
+  .topbar {
+    gap: 3px;
+  }
+  .note-tabs > button:not(.icon):first-child {
+    margin-right: 6px;
+  }
+  .note-tabs > button:not(.icon) {
+    font-size: 12px;
+  }
+  .split-button .btn {
+    font-size: 11px;
+    padding: 5px 7px;
+  }
+}
+@media (pointer: coarse) {
+  .tags .tag button {
+    display: inline-flex;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

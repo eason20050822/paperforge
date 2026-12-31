@@ -1,0 +1,148 @@
+.print-root {
+  display: none;
+}
+@page {
+  size: A4 portrait;
+  margin: 16mm 16mm 17mm;
+  @bottom-center {
+    content: counter(page) '  /  ' counter(pages);
+    font:
+      9pt Georgia,
+      serif;
+    color: #66697b;
+  }
+}
+@media print {
+  :root,
+  :root[data-theme='dark'] {
+    color-scheme: only light;
+    --ink: #151828;
+    --muted: #565b6d;
+    --line: #d9dbe4;
+    --accent: #453b85;
+    --surface: #fff;
+  }
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    width: auto;
+    margin: 0;
+    padding: 0;
+  }
+  .app {
+    display: none !important;
+  }
+  .print-root {
+    display: block;
+    color: var(--ink);
+    font:
+      10pt/1.56 Georgia,
+      'Songti SC',
+      'Noto Serif SC',
+      'Microsoft YaHei',
+      serif;
+    overflow-wrap: anywhere;
+  }
+  .print-root .cover h1 {
+    margin: 15mm 0 3mm;
+    font-size: 25pt;
+  }
+  .print-root .cover h2 {
+    margin-top: 12mm;
+  }
+  .print-root .cover a {
+    padding: 3.5mm 0;
+    font-size: 11.5pt;
+    text-decoration: none;
+    break-inside: avoid;
+  }
+  .print-root .cover a span:last-child {
+    max-width: 20mm;
+  }
+  .print-section {
+    break-before: page;
+  }
+  .print-root .runhead {
+    font-size: 9pt;
+    padding-bottom: 2mm;
+    break-after: avoid;
+  }
+  .print-section h2 {
+    font-size: 16pt;
+    line-height: 1.27;
+    margin: 5mm 0 2mm;
+  }
+  .print-section p {
+    font-size: 9.5pt;
+    margin: 0 0 3mm;
+    color: #52586e;
+  }
+  .print-card {
+    border-top: 0.25mm solid #d9dbe4;
+    padding: 2.6mm 0;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .print-card h3 {
+    font:
+      bold 10.2pt/1.45 'Microsoft YaHei',
+      sans-serif;
+    margin: 0 0 1.2mm;
+    color: #373262;
+  }
+  .print-card > div {
+    white-space: pre-wrap;
+  }
+  .print-card .print-bib {
+    font:
+      8pt/1.28 Consolas,
+      monospace;
+  }
+  .quote-card {
+    padding-left: 3.8mm;
+    font-size: 9.5pt;
+  }
+  .print-section table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 9.5pt;
+    text-align: left;
+    margin-top: 5mm;
+  }
+  .print-section th,
+  .print-section td {
+    padding: 2.8mm;
+    vertical-align: top;
+    border-bottom: 0.3mm solid #cad0dd;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .print-section th {
+    border-block: 0.4mm solid #222b43;
+    font-weight: bold;
+  }
+  .print-section th:first-child {
+    width: 15mm;
+  }
+  .print-section tr,
+  .print-section td,
+  .print-section th {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .print-section thead {
+    display: table-header-group;
+  }
+  .print-root h1,
+  .print-root h2,
+  .print-root h3 {
+    break-after: avoid;
+  }
+  .print-root p {
+    orphans: 3;
+    widows: 3;
+  }
+}
